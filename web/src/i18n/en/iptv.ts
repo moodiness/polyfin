@@ -49,7 +49,7 @@ const iptv = {
       too_large: 'The last fetch failed: the guide is larger than 300 MB.',
       malformed: 'The last fetch failed: this file is not an XMLTV guide.',
       channels_unreachable:
-        'Polyfin saved the guide, but the channel list was unavailable. Once the list returns, you can match channels using the saved guide.',
+        'Polyfin saved the guide. It will retry the channel list automatically and keep your manual matches.',
       rate_limited: 'The provider asked Polyfin to wait before downloading the guide again.',
       file_unreadable: 'The last fetch failed: the file is gone, or Polyfin can no longer read it.',
       file_refused: 'The last fetch failed: only administrators can use a file of the server.',

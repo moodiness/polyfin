@@ -21,6 +21,7 @@ import (
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/workfolder"
+	"github.com/moodiness/polyfin/internal/xmltv"
 )
 
 // guideServer serves an XMLTV guide, compressed, counting downloads; status
@@ -119,6 +120,55 @@ func programTitles(programs []Item) []string {
 		result = append(result, p.Channel.Name+": "+p.Name)
 	}
 	return result
+}
+
+// A large grid and a limited listing read in several time windows must
+// agree on channel order and list each start just once, even across a
+// block boundary or when a programme spans two windows.
+func TestGuideKeepsChannelOrderAcrossTheDay(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	now := time.Now().UTC().Truncate(time.Minute)
+	e.service.now = func() time.Time { return now }
+	const channels, hours = 47, 24
+	e.searchedGuide(t, channels, hours, now, nil)
+	if _, err := e.service.db.Exec(t.Context(), `INSERT INTO live_guide_programmes
+		SELECT * FROM live_guide_programmes WHERE xmltv_id = 'tv:ch012'`); err != nil {
+		t.Fatal(err)
+	}
+	q := GuideQuery{From: now, To: now.Add(hours * time.Hour)}
+	all, err := e.service.Guide(t.Context(), e.member, q)
+	if err != nil || len(all) != channels*hours {
+		t.Fatalf("whole grid: %d programmes, %v", len(all), err)
+	}
+	for i := range all {
+		if want := fmt.Sprintf("Show %d of ch%03d", i/channels, i%channels); all[i].Name != want {
+			t.Fatalf("programme %d: got %q, want %q", i, all[i].Name, want)
+		}
+	}
+	q.Limit = len(all) - 1
+	page, err := e.service.Guide(t.Context(), e.member, q)
+	if err != nil || !slices.Equal(programKeys(page), programKeys(all[:q.Limit])) {
+		t.Fatalf("limited grid: %d programmes, %v", len(page), err)
+	}
+}
+
+func TestGuideItemKeepsTheWholeSecondIdentifier(t *testing.T) {
+	t.Parallel()
+	channel := &Item{StremioID: "tv:one"}
+	start := time.Date(2026, 12, 31, 1, 0, 0, 500_000_000, time.FixedZone("CET", 3600))
+	p := xmltv.Programme{Start: start, Stop: start.Add(time.Minute), Title: "News", SubTitle: "Local", New: true}
+	got, ok := guideItem(channel, p)
+	want := itemID(programKey(channel.StremioID, "2026-12-31T00:00:00Z"))
+	if !ok || got.ID != want || got.StartDate.Format(time.RFC3339Nano) != "2026-12-31T00:00:00Z" ||
+		got.EndDate.Format(time.RFC3339Nano) != "2026-12-31T00:01:00Z" || got.Runtime != time.Minute ||
+		got.EpisodeTitle != p.SubTitle || !got.New {
+		t.Fatalf("programme: %+v", got)
+	}
+	p.Stop = start.Add(time.Millisecond)
+	if _, ok := guideItem(channel, p); ok {
+		t.Fatal("listing retained a programme with no duration at whole seconds")
+	}
 }
 
 // A guide's channels match the catalog's by Stremio ID first, else by

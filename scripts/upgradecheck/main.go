@@ -50,10 +50,9 @@ import (
 //     next.
 const defaultFrom = "0.71.0,0.80.0,0.85.0,latest"
 
-// postgresImage is the PostgreSQL the external database runs: the image
-// compose.yaml and CI's services run, pinned by the same digest, through
-// Google's mirror of Docker Hub, as CI pulls it. Its psql also reads the
-// embedded database's migrations.
+// postgresImage pins the external database to the same image as compose.yaml
+// via Google's mirror of Docker Hub. Its psql also reads the embedded
+// database's migrations.
 const postgresImage = "mirror.gcr.io/library/postgres:18.6@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722"
 
 // releaseVersion is a release's version: prereleases are left out of

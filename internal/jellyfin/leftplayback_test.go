@@ -243,3 +243,48 @@ func TestAStopAloneCanConfirmANewPlaybackInfo(t *testing.T) {
 		t.Error("the selected stream's only report was lost")
 	}
 }
+
+// Some players report no play session ID. A timer can outlive both
+// the title that started it and a short playback of another title.
+func TestLateProgressWithoutSessionKeepsStoppedTitlesStopped(t *testing.T) {
+	t.Parallel()
+	tr := newTracking(t)
+	advance := idleClock(tr.testServer)
+	report := func(action, title string, seconds int64) {
+		t.Helper()
+		tr.report(t, "/Sessions/Playing"+action, map[string]any{"ItemId": title, "PositionTicks": seconds * 10_000_000})
+	}
+	report("", tr.movie, 0)
+	report("/Stopped", tr.movie, 600)
+	advance(10 * time.Second)
+	episode := tr.episodes[0]
+	report("", episode, 0)
+	report("/Stopped", episode, 300)
+	check := func(title string, seconds int64) {
+		t.Helper()
+		report("/Progress", title, seconds+90)
+		if got := tr.userData(t, title).PlaybackPositionTicks; got != seconds*10_000_000 {
+			t.Errorf("late progress moved the saved position to %d ticks, want %d seconds", got, seconds)
+		}
+		for _, s := range tr.sessions(t, tr.token, "") {
+			if s.NowPlayingItem != nil {
+				t.Error("a late report restarted playback")
+			}
+		}
+	}
+	check(tr.movie, 600)
+	check(episode, 300)
+	// Each title's window expires independently.
+	advance(50 * time.Second)
+	check(episode, 300)
+	report("/Progress", tr.movie, 720)
+	if got := tr.userData(t, tr.movie).PlaybackPositionTicks; got != 7_200_000_000 {
+		t.Errorf("progress did not restart playback after a minute: %d ticks", got)
+	}
+	// An explicit start is unambiguous, even inside that window.
+	report("", episode, 300)
+	report("/Progress", episode, 420)
+	if got := tr.userData(t, episode).PlaybackPositionTicks; got != 4_200_000_000 {
+		t.Errorf("a new playback lost its progress: %d ticks", got)
+	}
+}

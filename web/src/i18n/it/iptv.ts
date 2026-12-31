@@ -51,7 +51,7 @@ const iptv: typeof en = {
       too_large: 'L’ultimo recupero non è riuscito: la guida supera i 300 MB.',
       malformed: 'L’ultimo recupero non è riuscito: questo file non è una guida XMLTV.',
       channels_unreachable:
-        'Polyfin ha salvato la guida, ma l’elenco dei canali non era disponibile. Quando sarà di nuovo disponibile, potrai associare i canali alla guida salvata.',
+        'Polyfin ha salvato la guida. Riproverà automaticamente a scaricare l’elenco dei canali e manterrà le associazioni manuali.',
       rate_limited: 'Il fornitore ha chiesto di attendere prima di scaricare di nuovo la guida.',
       file_unreadable:
         'L’ultimo recupero non è riuscito: il file non c’è più, o Polyfin non può più leggerlo.',

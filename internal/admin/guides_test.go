@@ -74,7 +74,8 @@ func TestHealthDistinguishesMissingChannelsFromAFailedGuideDownload(t *testing.T
 		}
 		for _, p := range answer.Problems {
 			if p.Code == problemGuide {
-				if p.Failure != failure || !strings.Contains(p.text("en"), message) {
+				if p.Failure != failure || p.Addon != "TV" || p.Name != "News" ||
+					!strings.Contains(p.text("en"), "TV · News") || !strings.Contains(p.text("en"), message) {
 					t.Errorf("guide warning: %q, %q", p.Failure, p.text("en"))
 				}
 				return

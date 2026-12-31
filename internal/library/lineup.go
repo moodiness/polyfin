@@ -295,8 +295,8 @@ func (l *lineup) fill(ctx context.Context, programs []Item) []record {
 	}
 	described := map[string]int{}
 	var indexes []int
-	for _, program := range programs {
-		id := program.Channel.StremioID
+	for n := range programs {
+		id := programs[n].Channel.StremioID
 		if _, ok := described[id]; ok {
 			continue
 		}
@@ -307,10 +307,14 @@ func (l *lineup) fill(ctx context.Context, programs []Item) []record {
 	}
 	items, records := l.describe(ctx, indexes)
 	filled := map[*Item]bool{}
-	for _, program := range programs {
-		if n, ok := described[program.Channel.StremioID]; ok && !filled[program.Channel] {
-			filled[program.Channel] = true
-			*program.Channel = items[n]
+	for i := range programs {
+		channel := programs[i].Channel
+		if filled[channel] {
+			continue
+		}
+		if n, ok := described[channel.StremioID]; ok {
+			filled[channel] = true
+			*channel = items[n]
 		}
 	}
 	return records

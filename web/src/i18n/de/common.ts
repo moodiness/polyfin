@@ -465,7 +465,7 @@ const common: typeof en = {
       'Der private Schlüssel muss ein OpenSSH- oder PEM-Schlüssel ohne Passphrase sein.',
     backups_off: 'Backups sind ausgeschaltet: Schalte sie zuerst oben ein.',
     pg_restore_missing:
-      'pg_restore wurde auf dem Server nicht gefunden: Installiere die Client-Tools von PostgreSQL 18, die im Docker-Image enthalten sind.',
+      'pg_restore wurde auf dem Server nicht gefunden: Installiere die Client-Tools von PostgreSQL 19, die im Docker-Image enthalten sind.',
     backup_not_found: 'Dieses Backup ist nicht mehr vorhanden: Wähle ein anderes.',
     not_a_backup: 'Diese Datei ist kein Backup der Polyfin-Datenbank.',
     newer_backup:
@@ -475,9 +475,9 @@ const common: typeof en = {
     restore_check_busy:
       'Ein anderer Wiederherstellungstest läuft. Warten Sie, bis er abgeschlossen ist.',
     restore_check_unavailable:
-      'Für den Test sind die Serverprogramme von PostgreSQL 18 erforderlich. Sie können dieses Backup weiterhin wiederherstellen.',
+      'Für den Test sind die Serverprogramme von PostgreSQL 18 oder 19 erforderlich. Sie können dieses Backup weiterhin wiederherstellen.',
     restore_check_database:
-      'Polyfin konnte die temporäre Datenbank nicht verwenden. Prüfen Sie Speicherplatz, Ordnerrechte und PostgreSQL 18 und wählen Sie das Backup erneut aus.',
+      'Polyfin konnte die temporäre Datenbank nicht verwenden. Prüfen Sie Speicherplatz, Ordnerrechte und PostgreSQL 18 oder 19 und wählen Sie das Backup erneut aus.',
     restore_check_failed:
       'Der Test ist beim Laden oder Aktualisieren der Datenbank fehlgeschlagen. Die aktive Datenbank bleibt unverändert. Wählen Sie ein anderes Backup.',
     restore_expired: 'Das gewählte Backup ist nicht mehr bereit: Wähle es erneut.',

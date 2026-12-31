@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/moodiness/polyfin/internal/accounts"
 )
 
@@ -191,6 +193,48 @@ func TestIPTVSources(t *testing.T) {
 		if status, body, _ := administrator.call(http.MethodPost, "/scopes/shared/iptv", tc.body); body["error"] != tc.code {
 			t.Errorf("%v: %d %v", tc.body, status, body)
 		}
+	}
+}
+
+func TestHealthReportsSourceFailuresWithoutBuildingLineups(t *testing.T) {
+	t.Parallel()
+	var pool *pgxpool.Pool
+	api := newTestAPI(t, 10, func(_ *Options, deps testDeps) { pool = deps.pool })
+	admin := api.signedIn("root", true)
+	provider := newProvider(t)
+	for _, scope := range []string{"shared", "me"} {
+		status, _, _ := admin.call(http.MethodPost, "/scopes/"+scope+"/iptv", map[string]any{
+			"kind": "m3u", "name": scope, "url": provider + "/get.php?password=secret-pw&scope=" + scope,
+		})
+		if status != http.StatusCreated {
+			t.Fatalf("adding %s: %d", scope, status)
+		}
+	}
+	at := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
+	if _, err := pool.Exec(t.Context(), `UPDATE iptv_sources SET error = 'unreachable', failures = 1,
+		next_try_at = $1, lineup_at = NULL`, at); err != nil {
+		t.Fatal(err)
+	}
+	var answer struct{ Problems []healthProblemJSON }
+	if status := admin.raw(http.MethodGet, "/health/problems", "", &answer); status != http.StatusOK {
+		t.Fatalf("health problems: %d", status)
+	}
+	var found []string
+	for _, p := range answer.Problems {
+		if p.Code != problemIPTV {
+			continue
+		}
+		found = append(found, p.Name)
+		if p.Failure != "unreachable" || p.Until == nil || !p.Until.Equal(at) ||
+			p.Name == "shared" && (p.Owner != nil || p.To != "/sources/shared/"+strings.TrimPrefix(p.Key, "iptv:")) ||
+			p.Name == "me" && (p.Owner == nil || p.Owner.Name != "root" || p.To != "/system/health#iptv") {
+			t.Errorf("wrong source details for %s", p.Name)
+		}
+	}
+	var pending int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM iptv_sources WHERE lineup_at IS NULL").Scan(&pending); err != nil ||
+		pending != 2 || strings.Join(found, ",") != "shared,me" {
+		t.Fatalf("warnings %v, %d pending lineups, %v", found, pending, err)
 	}
 }
 

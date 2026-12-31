@@ -42,7 +42,7 @@ func (s *Service) fillGuideGaps(ctx context.Context, v view, mapped map[accounts
 		}
 	}
 	var switched map[accounts.ID]time.Time
-	err := s.readGuideGaps(ctx, candidates, now, func(i int, ref programRef, p xmltv.Programme) {
+	err := s.readGuideGaps(ctx, candidates, now, q, func(i int, ref programRef, p xmltv.Programme) {
 		channel := channels[i]
 		program, ok := guideItem(channel, p)
 		if !ok {
@@ -112,14 +112,18 @@ const otherGuideProgrammeSQL = `
 // automatic match can borrow the same XMLTV ID from another guide in
 // this catalog. Read the neighbours even outside the requested window:
 // a filter or page limit may also have hidden an airing programme.
-func (s *Service) readGuideGaps(ctx context.Context, candidates guideCandidates, now time.Time, add func(int, programRef, xmltv.Programme)) error {
+func (s *Service) readGuideGaps(ctx context.Context, candidates guideCandidates, now time.Time, q GuideQuery, add func(int, programRef, xmltv.Programme)) error {
 	if len(candidates.channels) == 0 {
 		return nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT c.n, p.guide_id, m.xmltv_id, p.starts_at, p.ends_at, previous.ended,
+	var n int
+	var ref programRef
+	var p xmltv.Programme
+	var previous, next *time.Time
+	fields, dest := q.programmeColumns(&p, &n, &ref.guide, &ref.xmltvID, &previous, &next)
+	rows, err := s.db.Query(ctx, `SELECT c.n, p.guide_id, m.xmltv_id, previous.ended,
 		(SELECT min(b.starts_at) FROM live_guide_programmes b
-			WHERE b.guide_id = g.id AND b.generation = g.generation AND b.xmltv_id = m.xmltv_id AND b.starts_at > $3),
-		p.title, p.subtitle, p.description, p.categories, coalesce(p.season, 0), coalesce(p.episode, 0), p.icon, p.is_new, p.previously_shown
+			WHERE b.guide_id = g.id AND b.generation = g.generation AND b.xmltv_id = m.xmltv_id AND b.starts_at > $3), `+fields+`
 		FROM unnest($1::uuid[], $2::uuid[]) WITH ORDINALITY AS c(channel_id, guide_id, n)
 		JOIN live_guides g ON g.id = c.guide_id
 		JOIN live_guide_maps m ON m.channel_id = c.channel_id AND m.guide_id = g.id
@@ -136,12 +140,7 @@ func (s *Service) readGuideGaps(ctx context.Context, candidates guideCandidates,
 	if err != nil {
 		return err
 	}
-	var n int
-	var ref programRef
-	var p xmltv.Programme
-	var previous, next *time.Time
-	_, err = pgx.ForEachRow(rows, []any{&n, &ref.guide, &ref.xmltvID, &p.Start, &p.Stop, &previous, &next, &p.Title, &p.SubTitle, &p.Description,
-		&p.Categories, &p.Season, &p.Episode, &p.Icon, &p.New, &p.PreviouslyShown}, func() error {
+	_, err = pgx.ForEachRow(rows, dest, func() error {
 		// In a break, respect both neighbours. At the end of a guide,
 		// use the same start (and ID) as the next useAvailableGuide.
 		ref.start, ref.gap = p.Start, nil

@@ -6,7 +6,7 @@ This page is for contributors who change Polyfin's code or its documentation. It
 
 - Go 1.27.5.
 - Node.js 24.
-- A PostgreSQL 18 server.
+- A PostgreSQL 18 or 19 server. Linux CI runs the external database tests on 19. The embedded server, macOS and Windows jobs still use 18.
 - FFmpeg 9.1 (`ffmpeg` and `ffprobe`), to play titles: the version the image ships and the tests run with.
 
 With `POSTGRES_PASSWORD` set in `.env`, this starts a PostgreSQL server on `127.0.0.1:5432`:
@@ -75,9 +75,9 @@ Some tests need a program or a service, and run only when a variable names it. W
 |---|---|
 | Database tests | `POLYFIN_TEST_DATABASE_URL` points to a disposable PostgreSQL database whose role may create databases. |
 | Tests that run FFmpeg | `POLYFIN_TEST_FFMPEG` names an `ffmpeg` executable with `ffprobe` beside it. |
-| Backup and restore tests | `POLYFIN_TEST_PG_DUMP` and `POLYFIN_TEST_PG_RESTORE` name PostgreSQL 18's `pg_dump` and `pg_restore`. |
+| Backup and restore tests | `POLYFIN_TEST_PG_DUMP` and `POLYFIN_TEST_PG_RESTORE` name `pg_dump` and `pg_restore`. Use the 19 client tools with a 19 server. They also work with 18. |
 | OCR tests | `POLYFIN_TEST_TESSERACT` names a Tesseract executable. They use the data of `POLYFIN_TEST_TESSDATA` when set. |
-| The tests that run PostgreSQL's server (`internal/cluster`, `internal/desktop/app`, and the embedded database's in `cmd/polyfin`) | `POLYFIN_TEST_POSTGRES_BIN` names the folder of PostgreSQL 18's server programs. |
+| The tests that run PostgreSQL's server (`internal/cluster`, `internal/desktop/app`, and the embedded database's in `cmd/polyfin`) | `POLYFIN_TEST_POSTGRES_BIN` names the folder containing the PostgreSQL 18 or 19 server programs. |
 | The test of a torrent route's interface going down | `POLYFIN_TEST_TORRENT_INTERFACE` names a dummy interface with an address, with the right to set it down and up (`NET_ADMIN`). |
 | SMB share tests | `POLYFIN_TEST_SMB` names a share holding video files (see [SMB shares](#smb-shares)). |
 | The check of the web player script's anchors (see [The web player script](#the-web-player-script)) | `POLYFIN_TEST_JELLYFIN_WEB` names a folder of jellyfin-web's built files. Without it, the test only reads the lists. |

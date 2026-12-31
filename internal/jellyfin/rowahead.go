@@ -6,6 +6,7 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/cache"
+	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/userdata"
@@ -58,7 +59,7 @@ func (h *Handler) listRowAhead(ctx context.Context, user accounts.User, items []
 	go func() {
 		defer h.rowsAhead.done()
 		defer logPanic(h.Logger, "Listing a home row's titles ahead ended on a panic")
-		ctx, cancel := context.WithTimeout(library.Background(stremio.WithOrigin(row, stremio.OriginCatalogs)), preparationTimeout)
+		ctx, cancel := context.WithTimeout(iptv.CheckOnce(library.Background(stremio.WithOrigin(row, stremio.OriginCatalogs))), preparationTimeout)
 		defer cancel()
 		h.Library.ListRowAhead(ctx, user, append(titles, h.seriesStarts(ctx, user, series)...))
 	}()

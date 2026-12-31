@@ -152,18 +152,17 @@ const fewGuideChannels = 512
 // in the order before gives them, as guidePrograms reads the guide, until
 // kept reports that q.Limit were kept, all of them without a limit.
 //
-// The guide has no index of the starts that a search could read a window
-// of the guide by: each read finds every programme of the term through
-// the trigram index, whatever its window. So the whole window is read at
-// once, by start, a page at a time (see searchedPage); a page that holds
-// that many, not every one, is read on from the start of its last
-// programme, whose others may come next, its programmes of earlier starts
-// given. The next page is as large as the share of the programmes read
+// A common term can use the time index and stop at the end of the page.
+// A rare one can find all its matches through the trigram index. Read
+// the whole window by start, a page at a time (see searchedPage). A
+// full page may split a start time across two pages. Keep the earlier
+// starts and read again from the last start so tied programmes can be
+// put in channel order. The next page is as large as the share of programmes read
 // that the filter kept, a category or a channel rule, promises for those
 // still to find, searchedMargin times over, twice the last page at the
-// least; a filter that kept none of them reads the rest whole: each page
-// reads every match again, and a selective filter would otherwise read
-// many. A page of a single start is read again twice as large. The guide
+// least. If none were kept, read the rest in one pass so a selective
+// filter does not cause repeated scans. A page of a single start is
+// read again twice as large. The guide
 // channels are named in the read when they are fewGuideChannels at most.
 //
 // A search with categories reads its first page as one without, and

@@ -18,6 +18,7 @@ import (
 	"github.com/moodiness/polyfin/internal/diskspace"
 	"github.com/moodiness/polyfin/internal/https"
 	"github.com/moodiness/polyfin/internal/i18n"
+	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/localization"
 	"github.com/moodiness/polyfin/internal/notifications"
@@ -169,13 +170,14 @@ const (
 // guide, Name alone for a host name of Known proxies that resolves to
 // nothing, for the server's metadata addon whose language should be None,
 // or for the NVIDIA driver version NVENC needs, with Failure, the
-// failure's code, for an addon, guide mapping or a local folder, or why a local folder
+// failure's code, for an addon, IPTV source, guide mapping or a local folder, or why a local folder
 // is not watched, and Share, the kind of network share a folder is
 // ("smb", "webdav"); Copies, for an addon, the other copies told with it,
 // those of its address whose requests it shares (see addonGroup); Until,
 // for an addon whose server's background requests pause as it did not
 // answer requests for streams in time, when the pause ends, To its page
-// for the server's; Host for paused thumbnails, and with At for a host
+// for the server's. Until also gives the next IPTV list attempt and Addon
+// names a guide's source. Host for paused thumbnails, and with At for a host
 // answering an error file since then; Address for an address that sends
 // forwarded headers without being a known proxy, or for a container's
 // address discovery announces; Port for the UDP port discovery cannot
@@ -358,6 +360,7 @@ func (h *handler) healthProblems(ctx context.Context, language string, hold bool
 		return nil, err
 	}
 	var sources, guides []healthProblemJSON
+	var sourceHealth map[accounts.ID]iptv.SourceHealth
 	// The problem told of each group of addon copies, by its index in
 	// problems: the copies after the first are counted in it.
 	told := map[addonGroup]int{}
@@ -429,27 +432,37 @@ func (h *handler) healthProblems(ctx context.Context, language string, hold bool
 			if h.IPTV == nil {
 				continue
 			}
-			source, err := h.IPTV.Source(ctx, scope.Scope, addon.ID)
-			if err != nil {
-				return nil, err
+			if sourceHealth == nil {
+				sourceHealth, err = h.IPTV.SourceHealth(ctx)
+				if err != nil {
+					return nil, err
+				}
+			}
+			source, ok := sourceHealth[addon.ID]
+			if !ok {
+				continue
 			}
 			switch {
-			case addon.Tuner() && (source.Error != "" || source.Tuner != nil && source.Tuner.Failure != ""):
+			case addon.Tuner() && (source.Error != "" || source.TunerFailure != ""):
 				failure := "unreachable"
 				if source.Error == "" {
-					failure = source.Tuner.Failure
+					failure = source.TunerFailure
 				}
 				sources = append(sources, healthProblemJSON{Key: "tuner:" + addon.ID.String(), Code: problemTuner,
 					Tone: notifications.SeverityWarning, To: "/sources/shared/" + addon.ID.String(), Name: addon.Name(), Failure: failure})
 			case source.Error != "":
 				p := warning("iptv:"+addon.ID.String(), problemIPTV, "iptv")
+				if scope.Owner == nil {
+					p.To = "/sources/shared/" + addon.ID.String()
+				}
 				p.Name, p.Owner = addon.Name(), scope.Owner
+				p.Failure, p.Until = source.Error, source.NextTry
 				sources = append(sources, p)
 			}
 			// Titles the metadata addons failed to describe more than once
 			// in a row, while the source describes its titles: they are
 			// tried again at a later description, once their wait passed.
-			if addon.Kind != addons.KindXtream || !source.Options.Movies && !source.Options.Series {
+			if addon.Kind != addons.KindXtream || !source.HasVOD {
 				continue
 			}
 			failing, err := h.IPTV.FailingDescriptions(ctx, addon.ID)
@@ -481,7 +494,7 @@ func (h *handler) healthProblems(ctx context.Context, language string, hold bool
 			}) {
 				p.Failure = library.GuideChannelsUnreachable
 			}
-			p.Name, p.Owner = l.Catalog.Name, scope.Owner
+			p.Name, p.Owner, p.Addon = l.Catalog.Name, scope.Owner, l.AddonName
 			if l.Name != nil && *l.Name != "" {
 				p.Name = *l.Name
 			}
@@ -957,9 +970,12 @@ func (p healthProblemJSON) text(language string) string {
 		return fmt.Sprintf(text.In(language), args...)
 	}
 	name := p.Name
+	if p.Code == problemGuide && p.Addon != "" && p.Addon != name {
+		name = p.Addon + " · " + name
+	}
 	if p.Owner != nil {
 		name = say(i18n.Text{"%s (%s’s addons)", "%s (Addons de %s)", "%s (Add-ons von %s)", "%s (Extensiones de %s)", "%s (Add-on di %s)", "%s (Complementos de %s)"},
-			p.Name, p.Owner.Name)
+			name, p.Owner.Name)
 	}
 	switch p.Code {
 	case problemDatabase:
@@ -1132,12 +1148,12 @@ func (p healthProblemJSON) text(language string) string {
 			"%s: nenhum complemento do servidor descreve e pesquisa os títulos dos arquivos, então eles continuam sem associação. Adicione um em Conteúdo › Fontes: os complementos próprios dos usuários, em Minhas fontes, não contam."}, name)
 	case problemGuide:
 		if p.Failure == library.GuideChannelsUnreachable {
-			return say(i18n.Text{"The guide for %s was saved, but the channel list was unavailable.",
-				"Le guide de %s a été enregistré, mais la liste des chaînes était indisponible.",
-				"Das Fernsehprogramm für %s wurde gespeichert, aber die Senderliste war nicht verfügbar.",
-				"Se guardó la guía de %s, pero la lista de canales no estaba disponible.",
-				"La guida di %s è stata salvata, ma l’elenco dei canali non era disponibile.",
-				"O guia de %s foi salvo, mas a lista de canais estava indisponível."}, name)
+			return say(i18n.Text{"The guide for %s was saved, but the channel list was unavailable. Polyfin will retry the channel list automatically.",
+				"Le guide de %s a été enregistré, mais la liste des chaînes était indisponible. Polyfin réessaiera automatiquement de récupérer les chaînes.",
+				"Das Fernsehprogramm für %s wurde gespeichert, aber die Senderliste war nicht verfügbar. Polyfin ruft die Senderliste automatisch erneut ab.",
+				"Se guardó la guía de %s, pero la lista de canales no estaba disponible. Polyfin volverá a solicitar la lista de canales automáticamente.",
+				"La guida di %s è stata salvata, ma l’elenco dei canali non era disponibile. Polyfin riproverà automaticamente a scaricare l’elenco dei canali.",
+				"O guia de %s foi salvo, mas a lista de canais estava indisponível. O Polyfin buscará a lista de canais novamente de forma automática."}, name)
 		}
 		return say(i18n.Text{"%s: the last programme guide fetch failed.", "%s\u202f: la dernière récupération du guide a échoué.", "%s: Der letzte Abruf des Fernsehprogramms ist fehlgeschlagen.", "%s: ha fallado la última obtención de la guía de programación.", "%s: l’ultimo recupero della guida TV non è riuscito.", "%s: a última obtenção do guia de programação falhou."}, name)
 	case problemSecretsUnreadable:

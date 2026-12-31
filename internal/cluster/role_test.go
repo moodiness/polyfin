@@ -191,7 +191,7 @@ func TestClusterMadeBeforeItsServerRoleIsHandedOver(t *testing.T) {
 	// As older versions left it: the database and everything in it the
 	// superuser's, migrated by it with the default search_path, and no
 	// other role.
-	superuser := old.address(User, old.password, Database, "")
+	superuser := address(int(old.port.Load()), User, old.password, Database, "")
 	execAll(t, old.url("postgres"), "ALTER DATABASE polyfin OWNER TO polyfin")
 	migrate(t, superuser)
 	execAll(t, superuser,

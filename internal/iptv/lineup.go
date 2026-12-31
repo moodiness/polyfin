@@ -340,25 +340,31 @@ type ChannelFilter struct {
 	Offset, Limit                   int
 }
 
+const channelOrder = " ORDER BY c.position, l.sort, l.id"
+
 const channelQuery = `SELECT l.id, l.item_id, coalesce(l.name, l.provider_name), l.provider_name, l.name IS NOT NULL,
 	coalesce(l.logo, l.provider_logo), l.provider_logo, l.description, c.id, coalesce(c.name, c.provider_name), l.category_id,
 	l.moved_to IS NOT NULL, l.enabled, ` + shownSQL + `, l.show_in_apps,
 	coalesce(l.number, CASE WHEN i.numbering = 'provider' THEN l.provider_number END), l.provider_number, l.number, l.provider_guide_number, l.guide_id,
 	m.manual, m.guide_id, m.xmltv_id, coalesce(gc.names[1], ''), coalesce(` + archiveSQL + `, 0), c.key,
-	CASE WHEN l.number IS NULL AND i.numbering = 'provider' THEN l.provider_guide_number ELSE '' END, i.live_tv, count(*) OVER ()
+	CASE WHEN l.number IS NULL AND i.numbering = 'provider' THEN l.provider_guide_number ELSE '' END, i.live_tv, page.total
 	` + channelJoins + `
+	JOIN page ON page.id = l.id
 	LEFT JOIN live_guide_maps m ON m.addon_id = l.addon_id AND m.catalog_type = 'tv' AND m.catalog_id = '` + catalogID + `' AND m.channel_id = l.item_id
 	LEFT JOIN live_guides g ON g.id = m.guide_id
 	LEFT JOIN live_guide_channels gc ON gc.guide_id = m.guide_id AND gc.generation = g.generation AND gc.xmltv_id = m.xmltv_id
-	WHERE l.addon_id = $1`
+	WHERE l.addon_id = $1` + channelOrder
 
 func (s *Service) channels(ctx context.Context, source accounts.ID, filter string, args []any, offset, limit int) (int, []Channel, error) {
 	args = append([]any{source}, args...)
-	query := channelQuery + filter + " ORDER BY c.position, l.sort, l.id"
+	// Count and sort only matching keys. The guide joins and stream lookups
+	// for display need only the page, even far down a large line-up.
+	matches := channelJoins + " WHERE l.addon_id = $1" + filter
+	page := "SELECT l.id, count(*) OVER () AS total " + matches + channelOrder
 	if limit > 0 {
-		query += " OFFSET " + strconv.Itoa(offset) + " LIMIT " + strconv.Itoa(limit)
+		page += " OFFSET " + strconv.Itoa(offset) + " LIMIT " + strconv.Itoa(limit)
 	}
-	rows, err := s.db.Query(ctx, query, args...)
+	rows, err := s.db.Query(ctx, "WITH page AS ("+page+") "+channelQuery, args...)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -387,6 +393,10 @@ func (s *Service) channels(ctx context.Context, source accounts.ID, filter strin
 		}
 		return c, nil
 	})
+	if err == nil && len(channels) == 0 && offset > 0 {
+		// Past the last page there is no row to carry the window count.
+		err = s.db.QueryRow(ctx, "SELECT count(*) "+matches, args...).Scan(&total)
+	}
 	if err != nil || len(channels) == 0 {
 		return total, []Channel{}, err
 	}

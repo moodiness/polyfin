@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.183.0':
+          'Live-TV ruft fehlende Senderlisten automatisch erneut ab und behält das Fernsehprogramm. Episoden pro Staffel werden schneller gezählt und der Wiedergabefortschritt schneller gespeichert. Externe Server mit PostgreSQL 19 werden unterstützt.',
         '0.182.0':
           'Wenn du gestern eine Folge zu Ende geschaut hast, steht die nächste unter „Weiterschauen“ vor einem Film, den du letzten Monat pausiert hast.',
         '0.181.0':

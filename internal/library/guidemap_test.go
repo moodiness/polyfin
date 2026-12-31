@@ -88,6 +88,118 @@ func TestGuideMappingRecoversWithoutAnotherDownload(t *testing.T) {
 	}
 }
 
+func TestGuideRetriesMissingChannelsOnSchedule(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	now := time.Now().UTC().Truncate(time.Minute)
+	at := &clock{now: now}
+	e.service.SetClock(at.Now)
+	e.setting(func(s *accounts.Settings) { s.LiveTvRefreshHours = 12 })
+	addon := newSectionsAddon(nil, false, map[string][]stremio.Meta{wholeLive: {tvChannel("news", "News")}})
+	addon.status[wholeLive] = 503
+	e.installServing(scope, addon)
+	key := addons.LibraryKey{AddonID: e.installedID(scope, "sections"), CatalogType: "tv", CatalogID: "live"}
+	guide := newGuideServer(t, `<tv><channel id="local"><display-name>News</display-name></channel>`+
+		programme("local", now.Add(-time.Hour), now.Add(24*time.Hour), "Local")+`</tv>`)
+	saved, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: guide.url}})
+	if err != nil || saved.Guides[0].Error != GuideChannelsUnreachable {
+		t.Fatalf("saving the guide while the addon was down: %v", err)
+	}
+	check := func(after time.Duration, requests int, warning string) {
+		t.Helper()
+		at.advance(after)
+		if err := e.service.RefreshGuides(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		status, err := e.service.CatalogGuides(ctx, scope, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := status.Guides[0]
+		if got := addon.asked()[wholeLive]; got != requests || g.Error != warning || warning == "" && status.Mapped != 1 {
+			t.Fatalf("after %v: %d channel requests, warning %q, %d mapped", at.Now().Sub(now), got, g.Error, status.Mapped)
+		}
+		if g.Generation != saved.Guides[0].Generation || g.Failures != 0 || !g.CheckedAt.Equal(now) ||
+			g.RetryAt != nil || guide.downloads.Load() != 1 {
+			t.Fatal("retrying the channels changed the XMLTV download or its schedule")
+		}
+	}
+	check(0, 1, GuideChannelsUnreachable)
+	check(5*time.Minute, 2, GuideChannelsUnreachable)
+	check(10*time.Minute, 2, GuideChannelsUnreachable)
+	check(5*time.Minute, 3, GuideChannelsUnreachable)
+	addon.set(func(a *sectionsAddon) { delete(a.status, wholeLive) })
+	check(55*time.Minute, 3, GuideChannelsUnreachable)
+	check(5*time.Minute, 4, "")
+	check(2*time.Hour, 4, "")
+}
+
+func TestGuideRetryKeepsMatchesUntilAllSectionsReturn(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Personal(e.admin.ID)
+	at := &clock{now: time.Now().UTC().Truncate(time.Minute)}
+	e.service.SetClock(at.Now)
+	e.setting(func(s *accounts.Settings) { s.LiveTvRefreshHours, s.CatalogRefreshMinutes = 12, 180 })
+	const news, sports = wholeLive + "/genre=News", wholeLive + "/genre=Sports"
+	addon := newSectionsAddon([]string{"News", "Sports"}, false, map[string][]stremio.Meta{
+		news: {tvChannel("a", "One")}, sports: {tvChannel("b", "Two")},
+	})
+	addon.manifest.Catalogs[0].Extra[0].IsRequired = true
+	e.installServing(scope, addon)
+	key := addons.LibraryKey{AddonID: e.installedID(scope, "sections"), CatalogType: "tv", CatalogID: "live"}
+	guide := newGuideServer(t, `<tv><channel id="one"><display-name>One</display-name></channel>
+		<channel id="two"><display-name>Two</display-name></channel></tv>`)
+	saved, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: guide.url}})
+	if err != nil || saved.Mapped != 2 {
+		t.Fatalf("initial matches: %d, %v", saved.Mapped, err)
+	}
+	if _, err := e.service.SetMapping(ctx, scope, key, itemID(channelKey("b")), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.service.pages.DeleteFunc(func(pageKey, fetched[[]stremio.Meta]) bool { return true })
+	if _, err := e.service.db.Exec(ctx, "DELETE FROM catalog_pages WHERE addon_id = $1", key.AddonID); err != nil {
+		t.Fatal(err)
+	}
+	addon.set(func(a *sectionsAddon) { a.status[news], a.status[sports] = 503, 503 })
+	if err := e.service.RefreshGuide(ctx, scope, key); err != nil {
+		t.Fatal(err)
+	}
+	check := func(wait time.Duration, warning, automatic string) {
+		t.Helper()
+		at.advance(wait)
+		if err := e.service.RefreshGuides(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		report, err := e.service.CatalogGuides(ctx, scope, key)
+		if err != nil || report.Guides[0].Error != warning || report.Manual != 1 || report.Mapped != 1 ||
+			report.Channels != 2 || guide.downloads.Load() != 2 {
+			t.Fatalf("retry after %v: %d channels, %d mapped, %d manual, %d guide downloads, %v",
+				wait, report.Channels, report.Mapped, report.Manual, guide.downloads.Load(), err)
+		}
+		got, err := e.service.catalogMaps(ctx, key)
+		if err != nil || got[itemID(channelKey(automatic))].guide == nil || !got[itemID(channelKey("b"))].manual {
+			t.Fatalf("matches after %v: %v, %v", wait, got, err)
+		}
+	}
+	addon.set(func(a *sectionsAddon) {
+		clear(a.status)
+		a.pages[news], a.pages[sports] = nil, nil
+	})
+	check(5*time.Minute, GuideChannelsUnreachable, "a")
+	addon.set(func(a *sectionsAddon) {
+		a.pages[news] = []stremio.Meta{tvChannel("new", "One")}
+		a.status[sports] = 503
+	})
+	check(15*time.Minute, GuideChannelsUnreachable, "a")
+	addon.set(func(a *sectionsAddon) {
+		delete(a.status, sports)
+		a.pages[sports] = []stremio.Meta{tvChannel("b", "Two")}
+	})
+	check(time.Hour, "", "new")
+}
+
 // A guide can change the XMLTV IDs of channels in a section the addon
 // temporarily cannot list. The addon IDs themselves never change.
 func TestGuideFollowsReturningSectionWithoutAnotherDownload(t *testing.T) {

@@ -151,7 +151,7 @@ func describeLive(dto *BaseItemDto, item library.Item, fields fieldSet, detail b
 		if item.ParentIndexNumber > 0 {
 			dto.ParentIndexNumber = new(item.ParentIndexNumber)
 		}
-		categories := programCategoriesOf(item)
+		categories := programCategoriesOf(item.Genres)
 		if categories.movie {
 			dto.IsMovie = new(true)
 		}
@@ -176,7 +176,7 @@ func describeLive(dto *BaseItemDto, item library.Item, fields fieldSet, detail b
 // programFlags classifies a programme by its categories, as Jellyfin
 // classifies guide programmes: movie, series, news, kids or sports.
 func programFlags(item library.Item) map[string]bool {
-	c := programCategoriesOf(item)
+	c := programCategoriesOf(item.Genres)
 	flags := map[string]bool{}
 	for flag, set := range map[string]bool{"movie": c.movie, "series": c.series, "news": c.news, "kids": c.kids, "sports": c.sports} {
 		if set {
@@ -204,9 +204,9 @@ var (
 
 // programCategoriesOf classifies a programme by its genres, without the
 // map programFlags makes: listings classify each programme of a guide.
-func programCategoriesOf(item library.Item) programCategories {
+func programCategoriesOf(genres []string) programCategories {
 	var c programCategories
-	for _, genre := range item.Genres {
+	for _, genre := range genres {
 		genre = strings.ToLower(strings.TrimSpace(genre))
 		c.movie = c.movie || slices.Contains(movieCategories, genre)
 		c.series = c.series || slices.Contains(seriesCategories, genre)
@@ -737,7 +737,10 @@ func (h *Handler) programs(recommended bool) http.HandlerFunc {
 			from = now.AddDate(0, 0, -1)
 		}
 		if q.MaxStartDate != nil {
-			to = time.Time(*q.MaxStartDate).Add(time.Nanosecond)
+			// MaxStartDate is inclusive. The guide reads starts strictly
+			// before to, and PostgreSQL stores times to the microsecond.
+			// keeps still tests the exact bound supplied by the client.
+			to = time.Time(*q.MaxStartDate).Truncate(time.Microsecond).Add(time.Microsecond)
 		}
 		// What airs now, or has aired, needs no guide of the days ahead.
 		switch {
@@ -789,25 +792,6 @@ func (h *Handler) programs(recommended bool) http.HandlerFunc {
 		case limit >= 0 && !counted && !byName && !descending:
 			guide.Limit = max(start, 0) + limit
 		}
-		// What airs now, listed by channel, lists the user's favorite
-		// channels first (see onNow).
-		listing := h.Library.Guide
-		if guide.ByChannel {
-			listing = h.onNow
-		}
-		programs, err := listing(r.Context(), user, guide)
-		if err != nil {
-			h.browseError(w, r, err)
-			return
-		}
-		// Recommended programmes airing now are listed by channel (see
-		// library.GuideQuery.ByChannel), those to come by start time.
-		if byName && !guide.ByChannel {
-			slices.SortStableFunc(programs, func(a, b library.Item) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
-		}
-		if descending {
-			slices.Reverse(programs)
-		}
 		fields := requestedFields(r)
 		// On Now cards need the channel even when the app omits Fields.
 		if recommended && airing {
@@ -827,11 +811,37 @@ func (h *Handler) programs(recommended bool) http.HandlerFunc {
 		// jellyfin-web's guide asks for neither, for hundreds of channels.
 		userData := q.EnableUserData == nil || *q.EnableUserData
 		images := q.EnableImages == nil || *q.EnableImages
+		lean := !recommended && !userData && !images
+		if lean {
+			// A grid uses the programme icon only for the aspect ratio.
+			// Categories still supply the filters and IsMovie, IsSports, etc.
+			guide.OmitOverview = !fields.has("Overview")
+			guide.OmitIcon = !fields.has("PrimaryImageAspectRatio")
+		}
+		// What airs now, listed by channel, lists the user's favorite
+		// channels first (see onNow).
+		listing := h.Library.Guide
+		if guide.ByChannel {
+			listing = h.onNow
+		}
+		programs, err := listing(r.Context(), user, guide)
+		if err != nil {
+			h.browseError(w, r, err)
+			return
+		}
+		// Recommended programmes airing now are listed by channel (see
+		// library.GuideQuery.ByChannel), those to come by start time.
+		if byName && !guide.ByChannel {
+			slices.SortStableFunc(programs, func(a, b library.Item) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+		}
+		if descending {
+			slices.Reverse(programs)
+		}
 		from2, to2 := bounds(len(programs), start, limit)
 		// jellyfin-web's guide gets the programmes as Jellyfin describes
 		// them for its request, streamed (see writeLeanPrograms); other
 		// listings keep the full description.
-		if !recommended && !userData && !images {
+		if lean {
 			h.writeLeanPrograms(w, r, programs[from2:to2], len(programs), start, fields)
 			return
 		}
@@ -946,7 +956,7 @@ func (q programQuery) keeps(p library.Item, now time.Time) bool {
 	if q.IsMovie == nil && q.IsSeries == nil && q.IsNews == nil && q.IsKids == nil && q.IsSports == nil {
 		return true
 	}
-	c := programCategoriesOf(p)
+	c := programCategoriesOf(p.Genres)
 	for _, filter := range []struct {
 		want *bool
 		is   bool

@@ -95,6 +95,7 @@ func (h *Handler) record(r *http.Request, event playbackEvent, state playback.Pl
 		current, switched = h.leaveTitle(played, title, event, session)
 	}
 	state.SubtitleFallback = h.trackChoices.fallbackFor(c.User.ID, c.Device.ID, title, event, state, before)
+	var stop *endedTitle
 	switch event {
 	case playbackStarted:
 		h.sessions.Start(c.Device.ID, c.User.ID, state)
@@ -105,6 +106,9 @@ func (h *Handler) record(r *http.Request, event playbackEvent, state playback.Pl
 			h.Playback.KeepWatching(session)
 		}
 	case playbackStopped:
+		if had && session == "" && positionKnown {
+			stop = &played.ended[len(played.ended)-1]
+		}
 		h.stopConversion(played, session)
 		h.sessions.Stop(c.Device.ID)
 		// Another of the user's devices may go on from it at once.
@@ -115,7 +119,7 @@ func (h *Handler) record(r *http.Request, event playbackEvent, state playback.Pl
 		}
 	}
 	h.followTorrents(c.Device.ID, c.User.ID, event, current, switched, had)
-	h.recorded(ctx, event, state, positionKnown, before, had)
+	h.recorded(ctx, event, state, positionKnown, before, had, stop)
 }
 
 // ownedSession leaves another user's conversions and buffers alone.
@@ -134,7 +138,8 @@ func (h *Handler) stopConversion(played *titlePlay, session string) {
 }
 
 // recorded follows a report accepted by the device, with its lock held.
-func (h *Handler) recorded(ctx context.Context, event playbackEvent, state playback.PlayState, positionKnown bool, before playback.NowPlaying, had bool) {
+// stop identifies a stop with a position but no play session ID.
+func (h *Handler) recorded(ctx context.Context, event playbackEvent, state playback.PlayState, positionKnown bool, before playback.NowPlaying, had bool, stop *endedTitle) {
 	c := callerFrom(ctx)
 	if event == playbackStopped && h.Thumbnails != nil {
 		h.Thumbnails.Wake()
@@ -144,7 +149,7 @@ func (h *Handler) recorded(ctx context.Context, event playbackEvent, state playb
 	if event == playbackStopped && state.Failed {
 		item, found = h.failedStop(ctx, c.User, c.Device, state, positionKnown, before)
 	} else {
-		item, completed, found = h.track(ctx, c.User, c.Device, event, state, positionKnown, before)
+		item, completed, found = h.track(ctx, c.User, c.Device, event, state, positionKnown, before, stop)
 	}
 	if found {
 		if event != playbackStopped && (!had || state.Item != before.Item && state.Item != (accounts.ID{})) &&

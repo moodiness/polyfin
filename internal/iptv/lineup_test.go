@@ -95,6 +95,35 @@ func must[T any](value T, err error) T {
 	return value
 }
 
+func TestChannelPageKeepsTheFilteredTotalBeyondTheLastMatch(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	list := newPlaylistServer(t, "#EXTM3U\n"+
+		entry("News", "Morning", "1.ts")+
+		entry("News", "City News", "2.ts")+
+		entry("Sports", "City Sport", "3.ts"))
+	source := must(e.service.Add(ctx, scope, NewSource{Name: "TV", Account: Account{Kind: addons.KindM3U, URL: list.url}}, false))
+	for offset, want := range []string{"City News", "City Sport", "", ""} {
+		total, page, err := e.service.ListChannels(ctx, scope, source.ID, ChannelFilter{
+			Q: "City", Shown: new(true), Mapped: new(false), Archive: new(false), Limit: 1, Offset: offset,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if total != 2 || page == nil {
+			t.Errorf("offset %d: total %d, nil page %t, want 2 matches and a list", offset, total, page == nil)
+		}
+		if want == "" {
+			if len(page) != 0 {
+				t.Errorf("offset %d: want an empty page", offset)
+			}
+		} else if len(page) != 1 || page[0].Name != want || len(page[0].Streams) != 1 {
+			t.Errorf("offset %d: want %q with its stream", offset, want)
+		}
+	}
+}
+
 // Every kind of edit survives refreshes and option changes, while the
 // provider's values update underneath and rows the provider dropped go
 // away.

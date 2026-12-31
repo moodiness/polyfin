@@ -932,6 +932,31 @@ func (s *Service) ensureLineup(ctx context.Context, source accounts.ID) error {
 	return err
 }
 
+// SourceHealth holds the status needed for the administrator's warnings.
+type SourceHealth struct {
+	Error, TunerFailure string
+	NextTry             *time.Time
+	HasVOD              bool
+}
+
+// SourceHealth reads every enabled source once for the server-wide health
+// check. Counting channels, streams and titles belongs to the source page.
+func (s *Service) SourceHealth(ctx context.Context) (map[accounts.ID]SourceHealth, error) {
+	rows, err := s.db.Query(ctx, `SELECT i.addon_id, i.error, i.next_try_at, i.tuner_failure, i.movies OR i.series
+		FROM iptv_sources i JOIN addons a ON a.id = i.addon_id WHERE a.enabled`)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[accounts.ID]SourceHealth)
+	var id accounts.ID
+	var status SourceHealth
+	_, err = pgx.ForEachRow(rows, []any{&id, &status.Error, &status.NextTry, &status.TunerFailure, &status.HasVOD}, func() error {
+		result[id] = status
+		return nil
+	})
+	return result, err
+}
+
 // Source describes one of the scope's IPTV sources. While the channels of
 // no group are left out, or channels are linked, the channels it shows
 // are those of a server's source that apps list: placed by the groups,
@@ -1006,13 +1031,21 @@ func (s *Service) source(ctx context.Context, scope addons.Scope, id accounts.ID
 		source.NextAt = &next
 	}
 	n := &source.Lineup
+	// Count a channel once, even when different streams make it playable
+	// and supply its archive. Only the channel page needs their order.
+	const listed = `l.enabled AND c.enabled AND l.show_in_apps AND f.playable`
 	err = s.db.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM iptv_categories WHERE addon_id = $1),
 		(SELECT count(*) FROM iptv_categories WHERE addon_id = $1 AND enabled),
-		count(*), count(*) FILTER (WHERE l.enabled), count(*) FILTER (WHERE `+shownSQL+` AND l.show_in_apps),
-		count(*) FILTER (WHERE m.guide_id IS NOT NULL), count(*) FILTER (WHERE `+shownSQL+` AND l.show_in_apps AND `+archiveSQL+` IS NOT NULL)
+		count(*), count(*) FILTER (WHERE l.enabled), count(*) FILTER (WHERE `+listed+`),
+		count(*) FILTER (WHERE m.guide_id IS NOT NULL), count(*) FILTER (WHERE `+listed+` AND f.archived)
 		FROM iptv_lineup l JOIN iptv_categories c ON c.id = coalesce(l.moved_to, l.category_id)
 		LEFT JOIN live_guide_maps m ON m.addon_id = l.addon_id AND m.catalog_type = 'tv' AND m.catalog_id = $2 AND m.channel_id = l.item_id
+		LEFT JOIN (
+			SELECT s.channel_id, bool_or(`+playableSQL+`) AS playable, bool_or(`+hasArchiveSQL+`) AS archived
+			FROM iptv_streams s LEFT JOIN iptv_entries e ON e.addon_id = s.addon_id AND e.key = s.key
+			WHERE s.addon_id = $1 AND s.enabled GROUP BY s.channel_id
+		) f ON f.channel_id = l.id
 		WHERE l.addon_id = $1`, id, catalogID).Scan(&n.Categories, &n.EnabledCategories, &n.Channels, &n.EnabledChannels, &n.ShownChannels, &n.Mapped,
 		&n.Archived)
 	n.Unmapped = n.Channels - n.Mapped

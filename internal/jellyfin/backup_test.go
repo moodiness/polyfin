@@ -215,7 +215,7 @@ func TestAppsRestoreABackupAsTheAdminAppDoes(t *testing.T) {
 	t.Parallel()
 	pgDump, pgRestore := os.Getenv("POLYFIN_TEST_PG_DUMP"), os.Getenv("POLYFIN_TEST_PG_RESTORE")
 	if pgDump == "" || pgRestore == "" {
-		t.Skip("POLYFIN_TEST_PG_DUMP and POLYFIN_TEST_PG_RESTORE name no pg_dump and pg_restore of PostgreSQL 18")
+		t.Skip("POLYFIN_TEST_PG_DUMP and POLYFIN_TEST_PG_RESTORE must name pg_dump and pg_restore")
 	}
 	testdb.LockRestores(t)
 	box, err := secrets.New([]byte("0123456789abcdef0123456789abcdef"))

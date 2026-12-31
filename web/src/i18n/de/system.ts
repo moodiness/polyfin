@@ -248,7 +248,7 @@ const system: typeof en = {
         virtualChannelSource: (name: string) =>
           `Der Kanal ${name} sendet eine Quelle, die es nicht mehr gibt. Wähle eine andere Quelle für ihn.`,
         guideChannels: (name: string) =>
-          `Das Fernsehprogramm für ${name} wurde gespeichert, aber die Senderliste war nicht verfügbar.`,
+          `Das Fernsehprogramm für ${name} wurde gespeichert, aber die Senderliste war nicht verfügbar. Polyfin ruft die Senderliste automatisch erneut ab.`,
         guide: (name: string) =>
           `${name}: Der letzte Abruf des Fernsehprogramms ist fehlgeschlagen.`,
         paused: (host: string) =>

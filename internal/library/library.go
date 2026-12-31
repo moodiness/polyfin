@@ -115,6 +115,7 @@ type Service struct {
 	guideMaps       guideMaps
 	guideMapChanges atomic.Uint64
 	guideLineups    *cache.Cache[addons.LibraryKey, uint64]
+	guideRetries    *cache.Cache[addons.LibraryKey, guideRetry]
 	// guidesStored counts the guide downloads stored, once stored, and
 	// guideSpans keeps their longest programmes (see longestProgrammes),
 	// bareGuides the guides found without categories (see searchedRead).
@@ -606,6 +607,7 @@ func New(db *pgxpool.Pool, store *addons.Store, client *stremio.Client, logger *
 		programs:             newProgramIndex(),
 		guideSpans:           cache.New[accounts.ID, guideSpan](512, 24*time.Hour),
 		guideLineups:         cache.New[addons.LibraryKey, uint64](1024, 24*time.Hour),
+		guideRetries:         cache.New[addons.LibraryKey, guideRetry](1024, 24*time.Hour),
 		programRefs:          cache.New[accounts.ID, programRef](200_000, 24*time.Hour),
 	}
 	clock := func() time.Time { return s.now() }

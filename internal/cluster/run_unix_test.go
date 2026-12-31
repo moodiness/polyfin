@@ -80,6 +80,7 @@ exit 1
 	// A test that fails before taking the port does not leave pg_ctl
 	// waiting.
 	t.Cleanup(func() { _ = os.WriteFile(pgCtl+".taken", nil, 0o600) })
+	prior := c.URL()
 	started := make(chan error, 1)
 	go func() { started <- c.startPostgres(context.Background()) }()
 	var first string
@@ -91,6 +92,9 @@ exit 1
 		if time.Now().After(deadline) {
 			t.Fatal("pg_ctl was never given a port")
 		}
+	}
+	if c.URL() != prior {
+		t.Error("the server was given the port of a start still in progress")
 	}
 	// Another program may have taken it already, which does as well.
 	if listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", first)); err == nil {
@@ -104,8 +108,8 @@ exit 1
 	}
 	ports, _ := os.ReadFile(pgCtl + ".ports")
 	tried := strings.Fields(string(ports))
-	if len(tried) != 2 || tried[1] == first || tried[1] != strconv.Itoa(c.port) {
-		t.Fatalf("ports tried %v, the cluster's %d; the first one taken: %s", tried, c.port, first)
+	if len(tried) != 2 || tried[1] == first || tried[1] != strconv.Itoa(int(c.port.Load())) {
+		t.Fatalf("ports tried %v, the cluster's %d; the first one taken: %s", tried, c.port.Load(), first)
 	}
 	if kept, _ := os.ReadFile(filepath.Join(dir, portFile)); strings.TrimSpace(string(kept)) != tried[1] {
 		t.Errorf("port kept %q, want %s", kept, tried[1])

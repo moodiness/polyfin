@@ -63,4 +63,25 @@ func TestArchivesAreTheFirstStreamsWithOne(t *testing.T) {
 	if got := must(e.service.Archives(ctx, addon.ID)); !maps.Equal(got, want) {
 		t.Errorf("archives %v, want %v", got, want)
 	}
+	check := func(shown, archived int) {
+		t.Helper()
+		n := must(e.service.Source(ctx, addons.Shared(), addon.ID)).Lineup
+		if n.Channels != 7 || n.ShownChannels != shown || n.Archived != archived {
+			t.Errorf("line-up %+v, want 7 channels, %d shown, %d archived", n, shown, archived)
+		}
+	}
+	check(4, 3)
+
+	// Kit has an archive but no playable stream. Adding a custom stream
+	// restores visibility while its provider still supplies the archive.
+	if _, err := e.service.db.Exec(ctx, `UPDATE iptv_entries SET protection = '{"license":"unsupported"}'
+		WHERE addon_id = $1 AND url LIKE '%/kit-%'`, addon.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(3, 2)
+	kit := byName(e.lineup(addon.ID), "Kit")
+	must(e.service.AddStream(ctx, addons.Shared(), addon.ID, kit.ID, "https://backup.example/kit.ts", "Backup", false))
+	check(4, 3)
+	must(e.service.UpdateChannel(ctx, addons.Shared(), addon.ID, kit.ID, ChannelChanges{ShowInApps: new(false)}))
+	check(3, 2)
 }

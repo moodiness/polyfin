@@ -251,7 +251,7 @@ const system: typeof en = {
         virtualChannelSource: (name: string) =>
           `La chaîne ${name} diffuse une source qui n’existe plus. Choisissez-lui une autre source.`,
         guideChannels: (name: string) =>
-          `Le guide de ${name} a été enregistré, mais la liste des chaînes était indisponible.`,
+          `Le guide de ${name} a été enregistré, mais la liste des chaînes était indisponible. Polyfin réessaiera automatiquement de récupérer les chaînes.`,
         guide: (name: string) => `${name}\u202f: la dernière récupération du guide a échoué.`,
         paused: (host: string) =>
           `Miniatures en pause pour ${host}\u202f: la source a demandé de ralentir.`,

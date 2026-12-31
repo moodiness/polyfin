@@ -29,7 +29,7 @@ In a default Docker installation, the data volume is on the same disk as the dat
 
 A folder mounted elsewhere in the container works too: enter its path in **Backups folder**.
 
-The Docker image includes `pg_dump` and `pg_restore` from PostgreSQL 18. Without the image, install PostgreSQL 18's client tools, so that both are in `PATH`. `pg_restore` is only needed to restore a backup from the admin app.
+The Docker image includes `pg_dump` and `pg_restore` from PostgreSQL 19 for both 18 and 19 servers. Polyfin Desktop keeps its own PostgreSQL 18 tools. For a standalone server, install the client tools on `PATH`. Use version 19 for an external 19 database. An older `pg_dump` cannot back up a newer major version.
 
 ## What Polyfin does
 
@@ -222,7 +222,7 @@ Check those numbers against what you expect for the backup date. With no active 
 The test does not sign in as any of those users or check their access to media files.
 
 - **Disk space.** Leave room in the data folder for another database and its transaction log. A local backup also needs room for a private copy in the backups folder.
-- **Requirements.** The Docker image and Polyfin Desktop include PostgreSQL 18. Other installations need `pg_ctl`, `initdb` and `postgres` in the same folder on `PATH` for the test.
+- **Requirements.** The Docker image and Polyfin Desktop include a PostgreSQL 18 server for the temporary database. Other installations need the PostgreSQL 18 or 19 server programs `pg_ctl`, `initdb` and `postgres` in the same folder on `PATH` for the test.
 - **One test at a time.** Use **Cancel** to stop the test and discard its files. The one-hour limit on the selected backup still applies.
 - **After a successful test.** Cancel to leave the server as it is, or confirm to restore the exact copy tested. The live database still needs enough space, locks and permissions.
 - **If the test fails.** The live database stays as it was. Check the reported problem and choose a backup again.
@@ -298,7 +298,7 @@ Jellyfin apps restore a backup of the folder the same way, through `/Backup/Rest
 
 ## Restoring a backup by hand
 
-A backup also restores into the PostgreSQL 18 container with its own `pg_restore`, while Polyfin is stopped.
+You can also restore a backup by hand while Polyfin is stopped. The example uses the Compose PostgreSQL 18 container and its own `pg_restore`. For a backup from a PostgreSQL 19 server, use a 19 server and matching tools.
 
 - **With one container:** with `POLYFIN_DATABASE=embedded`, the database stops with Polyfin, so this does not apply to it (see [One container](installation.md#one-container)). Restore from the admin app, or from the setup page of a new, empty database. Moving to it from a `postgres` container is a backup, then a restore from the setup page (see [Moving to one container](installation.md#moving-to-one-container)).
 

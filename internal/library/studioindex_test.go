@@ -320,8 +320,8 @@ func TestStudiosListWhatTheWalkListed(t *testing.T) {
 // The studio index follows the Xtream account's list as it is refreshed
 // and its options, the details kept of a title newly opened, and an
 // administrator's edit of a title's studios. A listing from the index
-// reads the account's version alone; one after a change reads and counts
-// its titles once, for every page; neither saves the titles.
+// reads the account's version alone. After a change a single read supplies
+// all pages here and their total. Neither listing saves the titles.
 func TestTheStudioIndexFollowsChanges(t *testing.T) {
 	t.Parallel()
 	e := newStudioIndexEnv(t)
@@ -345,10 +345,10 @@ func TestTheStudioIndexFollowsChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	sqls = e.statementsOf(e.admin, e.box)
-	if counts := statementsWith(sqls, "count(*)", "iptv_titles"); len(counts) != 1 {
-		t.Errorf("counts of the titles after a refresh: %q", counts)
+	if counts := statementsWith(sqls, "count(*)", "iptv_titles"); len(counts) != 0 {
+		t.Errorf("redundant counts of the titles after a refresh: %q", counts)
 	}
-	if read := statementsWith(sqls, "iptv_titles"); len(read) != 2 {
+	if read := statementsWith(sqls, "iptv_titles"); len(read) != 1 {
 		t.Errorf("titles read after a refresh: %q", read)
 	}
 	if saved := statementsWith(sqls, "INTO items"); len(saved) != 0 {

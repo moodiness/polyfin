@@ -526,7 +526,7 @@ Some IPTV addons publish no Native EPG guide, while their provider publishes one
 
 Before downloading anything again, open **Guides** and choose **Report a problem**. Polyfin checks the saved programmes for the current time. A successful download can still leave gaps.
 
-**Channel list unavailable** means Polyfin saved the XMLTV guide but could not list the channels to match them. When a TV addon returns a complete, non-empty channel list, Polyfin can finish matching with the saved guide. Manual choices stay in place. A partial list keeps the warning. A failed guide download has its own retry schedule.
+**Channel list unavailable** means Polyfin saved the XMLTV guide but could not list the channels to match them. For a TV addon, Polyfin checks the list again after 5 minutes, waits 15 minutes after the first failed retry, then waits an hour between attempts. You can leave the page. A complete, non-empty list lets Polyfin finish matching with the saved guide. An empty or partial list keeps the warning and the previous matches. Manual choices stay in place. A failed guide download has its own retry schedule.
 
 - `onGuide` counts channels with a current programme in their assigned guide. `onOtherGuide` counts those another guide can cover.
 - Of the mapped channels still missing a programme, `gapBeforeNext` counts those with a later show and `noNext` those with no more listings.

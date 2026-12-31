@@ -443,7 +443,11 @@ The database in `/data/postgresql` stays where it is, in the same volume or fold
 
 ### PostgreSQL versions
 
-The image runs PostgreSQL 18, which its project supports until November 2030.
+For an external database, set `POLYFIN_DATABASE_URL` to a PostgreSQL 18 or 19 database. The Docker image includes PostgreSQL 19's backup tools for both versions.
+
+The bundled Compose file, the Docker image’s embedded server and Polyfin Desktop continue to use PostgreSQL 18. With the standalone binary, embedded mode also supports PostgreSQL 19 when the server programs on `PATH` and the data folder have the same major version. Updating Polyfin leaves the database on its current major version. To move an external server to 19, follow [PostgreSQL's upgrade instructions](https://www.postgresql.org/docs/19/upgrading.html) and test your backup first. Never start a 19 container on an 18 data directory.
+
+For the embedded database and Polyfin Desktop, the following rules apply.
 
 - **Minor versions:** a new image brings them, with nothing to do.
 - **Collation:** a new image can bring another version of the system's collation library, which changes how text sorts. With `POLYFIN_DATABASE=embedded`, Polyfin then rebuilds its database's indexes and records the new version at start, as Polyfin Desktop does. A `postgres` container beside Polyfin does not: Health warns, with the commands to run (see [Collation version changed](health.md#collation-version-changed)).
@@ -452,7 +456,7 @@ The image runs PostgreSQL 18, which its project supports until November 2030.
 
 ## Unraid
 
-The template is [`templates/unraid/polyfin.xml`](../templates/unraid/polyfin.xml). It needs a PostgreSQL 18 container, unless its Database field is `embedded`.
+The template is [`templates/unraid/polyfin.xml`](../templates/unraid/polyfin.xml). It needs a PostgreSQL 18 or 19 container, unless its Database field is `embedded`.
 
 - **One container:** set the Database field (`POLYFIN_DATABASE`) to `embedded` and leave the PostgreSQL URL empty: Polyfin runs its own database (see [One container](#one-container)). Set the Data folder path too, writable by UID 65532: run `chown 65532:65532` on it first. Without it, the database goes with the container.
 - **Stopping:** the template gives the container a minute to stop (`--stop-timeout=60`), for its own database to stop cleanly. With a PostgreSQL container, Polyfin stops sooner.

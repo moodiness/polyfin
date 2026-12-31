@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.183.0':
+          'Live TV retries missing channel lists and keeps your guide. Season counts and playback updates are faster. You can now use an external PostgreSQL 19 server.',
         '0.182.0':
           'Continue Watching now puts your latest activity first. If you finished an episode yesterday, the next one appears ahead of a movie you paused last month.',
         '0.181.0':

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/library"
 )
 
 // guidedTV is a TV addon whose second channel takes an XMLTV guide, with
@@ -24,7 +25,7 @@ func guidedTV(t *testing.T) (testServer, string, string) {
 	at := func(d time.Duration) string { return now.Add(d).Format("20060102150405 -0700") }
 	body := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?><tv>
   <channel id="two-x"><display-name>Two</display-name></channel>
-  <programme channel="two-x" start="%s" stop="%s"><title>Talk Show</title><icon src="ICON"/><category>Sports</category></programme>
+  <programme channel="two-x" start="%s" stop="%s"><title>Talk Show</title><desc>Results.</desc><icon src="ICON"/><category>Sports</category></programme>
   <programme channel="two-x" start="%s" stop="%s"><title>Late Movie</title><category>Movie</category></programme>
 </tv>`, at(-time.Hour), at(time.Hour), at(time.Hour), at(3*time.Hour))
 	guide := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -43,6 +44,72 @@ func guidedTV(t *testing.T) (testServer, string, string) {
 		t.Fatal(err)
 	}
 	return s, token, user.ID.String()
+}
+
+// A lean grid still filters by category. The two optional XMLTV columns
+// are read independently, and a programme opened later has both.
+func TestGridReadsOnlyRequestedProgrammeDetails(t *testing.T) {
+	t.Parallel()
+	s, token, user := guidedTV(t)
+	counter := &statementCounter{}
+	s = s.restartedCounting(t, counter)
+	id, _ := parseGUID(user)
+	member, err := s.store.User(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	channels, err := s.library.Channels(t.Context(), member)
+	if err != nil || len(channels) != 2 {
+		t.Fatal(len(channels), err)
+	}
+	if err := s.library.SaveOverrides(t.Context(), channels[1], library.Overrides{Name: new("Two Sports")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		query, posted     string
+		description, icon bool
+		airing            bool
+	}{
+		{},
+		{airing: true},
+		{query: "overview", description: true},
+		{posted: "PrimaryImageAspectRatio", icon: true},
+		{query: "PrimaryImageAspectRatio", posted: "Overview", description: true, icon: true},
+	} {
+		method, path := http.MethodGet, "/LiveTv/Programs?Fields=ChannelInfo,"+c.query
+		var body any
+		if c.posted == "" {
+			path += "&EnableImages=false&EnableUserData=false&IsSports=true"
+			if c.airing {
+				path += "&IsAiring=true"
+			}
+		} else {
+			method = http.MethodPost
+			body = map[string]any{"EnableImages": false, "EnableUserData": false, "IsSports": true, "Fields": c.posted}
+		}
+		counter.reset()
+		status, raw := s.call(method, path, app("web", token), body)
+		var result QueryResult
+		if status != http.StatusOK || json.Unmarshal(raw, &result) != nil || len(result.Items) != 1 || result.TotalRecordCount != 1 {
+			t.Fatalf("%+v: %d %s", c, status, raw)
+		}
+		p := result.Items[0]
+		if p.Name != "Talk Show" || p.ChannelName != "Two Sports" || p.IsSports == nil || !*p.IsSports ||
+			(p.Overview != nil) != c.description || (p.PrimaryImageAspectRatio != nil) != c.icon {
+			t.Errorf("%+v: %s", c, raw)
+		}
+		description, icon := counter.matching("p.description"), counter.matching("p.icon")
+		if (description != 0) != c.description || (icon != 0) != c.icon {
+			t.Errorf("%+v: read descriptions %d times and icons %d times", c, description, icon)
+		}
+		if !c.description && !c.icon {
+			var detail BaseItemDto
+			if s.get(t, "/LiveTv/Programs/"+p.Id, token, &detail) != http.StatusOK ||
+				detail.Overview == nil || *detail.Overview != "Results." || detail.ImageTags["Primary"] == "" {
+				t.Errorf("opened after a lean listing: %+v", detail)
+			}
+		}
+	}
 }
 
 // The theme asks each view for its collections: Polyfin's own views, the

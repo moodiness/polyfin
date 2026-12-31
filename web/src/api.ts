@@ -7394,8 +7394,14 @@ export type HealthProblem = {
   | { code: 'backup_failed' }
   | { code: 'backup_stale' }
   | { code: 'backup_destination_failed' | 'backup_destination_stale'; name: string }
-  | { code: 'iptv'; name: string; owner?: NonNullable<Owner> }
-  | { code: 'guide'; name: string; owner?: NonNullable<Owner>; failure?: 'channels_unreachable' }
+  | { code: 'iptv'; name: string; owner?: NonNullable<Owner>; failure?: string; until?: string }
+  | {
+      code: 'guide'
+      addon?: string
+      name: string
+      owner?: NonNullable<Owner>
+      failure?: 'channels_unreachable'
+    }
   /**
    * The metadata addons failed to describe `titles` of an IPTV source's movies and series more than
    * once in a row, while it describes its titles: they are tried again at a later description.

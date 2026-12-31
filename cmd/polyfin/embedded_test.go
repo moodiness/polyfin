@@ -23,7 +23,7 @@ import (
 	"github.com/moodiness/polyfin/internal/folderlock"
 )
 
-// embeddedBin is the folder of PostgreSQL 18's server programs the tests
+// embeddedBin is the folder of PostgreSQL 18 or 19 server programs the tests
 // of the embedded database run, which POLYFIN_TEST_POSTGRES_BIN names.
 func embeddedBin(t *testing.T) string {
 	t.Helper()

@@ -456,7 +456,7 @@ const common: typeof en = {
     invalid_private_key: 'La clé privée doit être une clé OpenSSH ou PEM sans phrase de passe.',
     backups_off: 'Les sauvegardes sont désactivées\u202f: activez-les d’abord ci-dessus.',
     pg_restore_missing:
-      'pg_restore est introuvable sur le serveur\u202f: installez les outils clients de PostgreSQL 18, que l’image Docker contient.',
+      'pg_restore est introuvable sur le serveur\u202f: installez les outils clients de PostgreSQL 19, que l’image Docker contient.',
     backup_not_found: 'Cette sauvegarde n’est plus là\u202f: choisissez-en une autre.',
     not_a_backup: 'Ce fichier n’est pas une sauvegarde de la base de données de Polyfin.',
     newer_backup:
@@ -465,9 +465,9 @@ const common: typeof en = {
       'Cette sauvegarde a été faite par un Polyfin dont les migrations de la base de données diffèrent de celles de celui-ci.',
     restore_check_busy: 'Un autre test de restauration est en cours. Attendez la fin du test.',
     restore_check_unavailable:
-      'Le test nécessite les outils serveur de PostgreSQL 18. Vous pouvez toujours restaurer cette sauvegarde.',
+      'Le test nécessite les outils serveur de PostgreSQL 18 ou 19. Vous pouvez toujours restaurer cette sauvegarde.',
     restore_check_database:
-      'Impossible d’utiliser la base temporaire. Vérifiez l’espace disque, les droits sur les dossiers et PostgreSQL 18, puis sélectionnez à nouveau la sauvegarde.',
+      'Impossible d’utiliser la base temporaire. Vérifiez l’espace disque, les droits sur les dossiers et PostgreSQL 18 ou 19, puis sélectionnez à nouveau la sauvegarde.',
     restore_check_failed:
       'Le chargement ou la mise à niveau de la base a échoué pendant le test. La base en service reste inchangée. Choisissez une autre sauvegarde.',
     restore_expired: 'La sauvegarde choisie n’est plus prête\u202f: choisissez-la à nouveau.',

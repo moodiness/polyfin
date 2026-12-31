@@ -61,7 +61,7 @@ const beforeRestoreSuffix = "-before-restore"
 // The errors of a restore.
 var (
 	// ErrNoPgRestore reports a server without pg_restore.
-	ErrNoPgRestore = errors.New("pg_restore was not found: install PostgreSQL 18's client tools")
+	ErrNoPgRestore = errors.New("pg_restore was not found: install PostgreSQL 19's client tools")
 	// ErrBackupNotFound reports a backup the folder or the destination
 	// does not have.
 	ErrBackupNotFound = errors.New("no such backup")

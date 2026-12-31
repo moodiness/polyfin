@@ -451,7 +451,7 @@ const common: typeof en = {
       'La clave privada debe ser una clave privada OpenSSH o PEM sin frase de contraseña.',
     backups_off: 'Las copias de seguridad están desactivadas: actívelas primero más arriba.',
     pg_restore_missing:
-      'No se encontró pg_restore en el servidor: instale las herramientas de cliente de PostgreSQL 18, que incluye la imagen de Docker.',
+      'No se encontró pg_restore en el servidor: instale las herramientas de cliente de PostgreSQL 19, que incluye la imagen de Docker.',
     backup_not_found: 'Esta copia de seguridad ya no existe: elija otra.',
     not_a_backup: 'Este archivo no es una copia de seguridad de la base de datos de Polyfin.',
     newer_backup:
@@ -460,9 +460,9 @@ const common: typeof en = {
       'Esta copia de seguridad la creó un Polyfin cuyas migraciones de la base de datos difieren de las de este.',
     restore_check_busy: 'Hay otra prueba de restauración en curso. Espere a que termine.',
     restore_check_unavailable:
-      'La prueba requiere los programas de servidor de PostgreSQL 18. Aún puede restaurar esta copia.',
+      'La prueba requiere los programas de servidor de PostgreSQL 18 o 19. Aún puede restaurar esta copia.',
     restore_check_database:
-      'Polyfin no pudo usar la base de datos temporal. Revise el espacio en disco, los permisos de las carpetas y PostgreSQL 18. Vuelva a elegir la copia.',
+      'Polyfin no pudo usar la base de datos temporal. Revise el espacio en disco, los permisos de las carpetas y PostgreSQL 18 o 19. Vuelva a elegir la copia.',
     restore_check_failed:
       'La carga o la actualización de la base de datos falló durante la prueba. La base de datos en uso sigue intacta. Elija otra copia.',
     restore_expired: 'La copia de seguridad elegida ya no está lista: vuelva a elegirla.',

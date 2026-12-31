@@ -241,7 +241,8 @@ func (s *Store) SaveWhile(ctx context.Context, user accounts.ID, list string, ti
 			return err
 		}
 		if whole {
-			rows, _ := tx.Query(ctx, "DELETE FROM watchlist WHERE user_id = $1 AND list = $2 AND item_id <> ALL($3) RETURNING item_id, added_at",
+			rows, _ := tx.Query(ctx, `DELETE FROM watchlist WHERE user_id = $1 AND list = $2
+				AND item_id NOT IN (SELECT unnest($3::uuid[])) RETURNING item_id, added_at`,
 				user, list, ids)
 			if err := leave(ctx, tx, user, playlist, rows); err != nil {
 				return err
@@ -555,7 +556,7 @@ func (s *Store) saveGroups(ctx context.Context, tx pgx.Tx, user accounts.ID, tit
 			SELECT $1, c.item_id, $2, now() FROM unnest($3::uuid[]) AS c (item_id)
 			ON CONFLICT (user_id, item_id, list) DO NOTHING
 		) DELETE FROM watchlist_pending
-		WHERE user_id = $1 AND item_id = ANY($3) AND item_id <> ALL($4)`, user, Own, titles, waiting)
+		WHERE user_id = $1 AND item_id = ANY($3) AND item_id NOT IN (SELECT unnest($4::uuid[]))`, user, Own, titles, waiting)
 	if err != nil || len(waiting) == 0 {
 		return err
 	}
@@ -661,7 +662,6 @@ func (s *Store) Move(ctx context.Context, user, entry, before accounts.ID) error
 // held more before the bound can be given fewer, never more.
 func (s *Store) Replace(ctx context.Context, user accounts.ID, groups []Group) error {
 	titles, waiting, entries := groupEntries(groups)
-	// An empty array removes everything. A NULL array would match no rows.
 	items := make([]accounts.ID, len(entries))
 	for i, e := range entries {
 		items[i] = e.item
@@ -679,7 +679,10 @@ func (s *Store) Replace(ctx context.Context, user accounts.ID, groups []Group) e
 			}
 			most = max(most, held)
 		}
-		rows, _ := tx.Query(ctx, "SELECT id FROM playlist_entries WHERE playlist_id = $1 AND item_id <> ALL($2)", playlist, items)
+		// A generic plan can hash the incoming set once. With <> ALL
+		// it can scan the whole array for every entry in a large list.
+		rows, _ := tx.Query(ctx, `SELECT id FROM playlist_entries WHERE playlist_id = $1
+			AND item_id NOT IN (SELECT unnest($2::uuid[]))`, playlist, items)
 		gone, err := pgx.CollectRows(rows, pgx.RowTo[accounts.ID])
 		if err != nil {
 			return err
@@ -688,7 +691,7 @@ func (s *Store) Replace(ctx context.Context, user accounts.ID, groups []Group) e
 		// yet. Leave unrelated pending imports alone.
 		if _, err := tx.Exec(ctx, `WITH omitted AS (
 				DELETE FROM watchlist w USING watchlist_pending p
-				WHERE w.user_id = $1 AND w.list = $2 AND w.item_id <> ALL($3)
+				WHERE w.user_id = $1 AND w.list = $2 AND w.item_id NOT IN (SELECT unnest($3::uuid[]))
 					AND p.user_id = w.user_id AND p.item_id = w.item_id
 				RETURNING w.item_id
 			) DELETE FROM watchlist_pending p USING omitted o
@@ -707,7 +710,7 @@ func (s *Store) Replace(ctx context.Context, user accounts.ID, groups []Group) e
 		_, err = tx.Exec(ctx, `UPDATE playlist_entries e SET position = o.position - 1
 			FROM (SELECT DISTINCT ON (c.item_id) c.item_id, c.place AS position FROM unnest($2::uuid[]) WITH ORDINALITY AS c (item_id, place)
 				ORDER BY c.item_id, c.place) o
-			WHERE e.playlist_id = $1 AND e.item_id = o.item_id`, playlist, items)
+			WHERE e.playlist_id = $1 AND e.item_id = o.item_id AND e.position <> o.position - 1`, playlist, items)
 		if err != nil {
 			return err
 		}

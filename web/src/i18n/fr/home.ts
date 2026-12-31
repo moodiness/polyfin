@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.183.0':
+          'Polyfin conserve le guide TV et réessaie de récupérer les chaînes indisponibles. Le comptage des épisodes par saison et le suivi de lecture sont plus rapides. PostgreSQL 19 est pris en charge sur un serveur externe.',
         '0.182.0':
           'Dans «\u202fContinuer de regarder\u202f», si vous avez fini un épisode hier, le suivant apparaît avant un film mis en pause le mois dernier.',
         '0.181.0':

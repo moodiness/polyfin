@@ -1697,7 +1697,8 @@ The admin app reads and saves the settings at `/admin/api/settings`, and the hea
 
 `GET /admin/api/health/problems` lists:
 
-- a TV catalog with a guide problem as `guide`, with `name` and, for a user's own catalog, `owner`. If the guides downloaded successfully but the channel list was unavailable for mapping, `failure` is `channels_unreachable`. A download failure in the same catalog takes precedence.
+- a TV catalog with a guide problem as `guide`, with `name`, the addon name `addon` when available and, for a user's own catalog, `owner`. If the guides downloaded successfully but the channel list was unavailable for mapping, `failure` is `channels_unreachable`. A download failure in the same catalog takes precedence.
+- an IPTV source with a failed refresh as `iptv`, with `name`, `failure`, `until` if a retry is scheduled and `owner` for a personal source. For a shared source, `to` opens its details.
 - an addon whose requests failed as `addon`, with `name`, `owner` for a user's own, `failure`, `until` while the background requests to its server pause for its timeouts, and `copies`, the other copies of its address whose requests it shares, left out when none (see [Addon failing](health.md#addon-failing));
 - a data folder in the system's temporary folder as `data_folder_temporary`, with `path`, the folder, and `moveTo`, the default folder its files are to be moved to;
 - a data folder that another account of the system can change as `data_folder_shared`, with `path`, `failure` (`owner` or `mode`) and `command`, the command that mends it;

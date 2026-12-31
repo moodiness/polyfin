@@ -216,8 +216,14 @@ export function problemText(t: Messages, language: string, problem: HealthProble
       return text.backupDestinationFailed(problem.name)
     case 'backup_destination_stale':
       return text.backupDestinationStale(problem.name)
-    case 'iptv':
-      return text.iptv(ownedName(t, problem.name, problem.owner ?? null))
+    case 'iptv': {
+      const name = ownedName(t, problem.name, problem.owner ?? null)
+      const reason = problem.failure && t.iptv.errors[problem.failure]
+      const message = reason ? `${name} · ${reason}` : text.iptv(name)
+      return problem.until
+        ? `${message} ${t.iptv.nextFetch} · ${dateTime(problem.until, language)}`
+        : message
+    }
     case 'iptv_descriptions':
       return text.iptvDescriptions(
         ownedName(t, problem.name, problem.owner ?? null),
@@ -228,7 +234,11 @@ export function problemText(t: Messages, language: string, problem: HealthProble
         ? text.tunerUnreachable(problem.name)
         : text.tuner(problem.name)
     case 'guide': {
-      const name = ownedName(t, problem.name, problem.owner ?? null)
+      const catalog =
+        problem.addon && problem.addon !== problem.name
+          ? `${problem.addon} · ${problem.name}`
+          : problem.name
+      const name = ownedName(t, catalog, problem.owner ?? null)
       return problem.failure === 'channels_unreachable'
         ? text.guideChannels(name)
         : text.guide(name)

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -17,6 +18,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -331,7 +333,14 @@ func probeServer(list listing, logger *slog.Logger) (probeTarget, func(), error)
 	paths := map[string]string{}
 	served := map[string]*int64{}
 	server := &http.Server{ReadHeaderTimeout: probeTimeout, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer logPanic(logger, "Serving a file of a share to ffprobe ended on a panic")
+		defer func() {
+			if cause := recover(); cause != nil {
+				logger.Error("Serving a file of a share to ffprobe ended on a panic", "panic", fmt.Sprint(cause), "stack", string(debug.Stack()))
+				// Returning before ServeContent has sent headers would
+				// turn a failed read into a successful empty response.
+				panic(http.ErrAbortHandler)
+			}
+		}()
 		if !allowed(w, r) {
 			return
 		}

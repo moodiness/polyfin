@@ -244,6 +244,10 @@ type GuideQuery struct {
 	Channels []accounts.ID
 	// Keep keeps the programmes it accepts; nil keeps all.
 	Keep func(Item) bool
+	// OmitOverview and OmitIcon allow the XMLTV grid to skip the
+	// description and artwork when neither Keep nor the caller needs
+	// the respective field. Opening a programme still reads both.
+	OmitOverview, OmitIcon bool
 	// Limit, when positive, lists the first Limit programmes kept, by
 	// start time then channel number (by channel number with ByChannel),
 	// and reads the guide no further.
@@ -516,7 +520,7 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 		}
 		var guided []Item
 		if guideQuery.Limit <= 0 && to.Sub(from) <= airingSpan {
-			guided, err = s.airingGuidePrograms(ctx, mapped, byID, from, to, keep)
+			guided, err = s.airingGuidePrograms(ctx, mapped, byID, guideQuery, keep)
 		} else {
 			guided, err = s.guidePrograms(ctx, mapped, byID, guideQuery, keep)
 		}
@@ -586,11 +590,11 @@ func (s *Service) guide(ctx, read context.Context, v view, user accounts.User, l
 		listedIDs = make(map[accounts.ID]bool, len(shown))
 	}
 	channels := map[string]bool{}
-	for _, program := range shown {
+	for i := range shown {
 		if listedIDs != nil {
-			listedIDs[program.ID] = true
+			listedIDs[shown[i].ID] = true
 		}
-		channels[program.Channel.StremioID] = true
+		channels[shown[i].Channel.StremioID] = true
 	}
 	records = slices.DeleteFunc(records, func(r record) bool { return !listedIDs[r.ID] })
 	for _, r := range channelRecords {
@@ -628,6 +632,11 @@ func programmeID(video stremio.Video) string {
 // item, which nothing changes in place.
 func programItem(channel *Item, video stremio.Video, episodeTitle string) (Item, bool) {
 	start, end := parseDate(video.StartTime), parseDate(video.EndTime)
+	return timedProgram(channel, video, episodeTitle, start, end)
+}
+
+// timedProgram also accepts XMLTV times already decoded by the database.
+func timedProgram(channel *Item, video stremio.Video, episodeTitle string, start, end *time.Time) (Item, bool) {
 	if start == nil || end == nil || !end.After(*start) {
 		return Item{}, false
 	}

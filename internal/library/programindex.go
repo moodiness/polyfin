@@ -151,7 +151,7 @@ func (s *Service) indexPrograms(ctx context.Context, state string) (*programTabl
 		}
 		channel := uint32(len(maps))
 		maps = append(maps, c)
-		// The key itemID hashes, as programKey and guideVideo make it.
+		// The key itemID hashes, as programKey and guideItem make it.
 		key = append(append(append(key[:0], "polyfin:item:program|"...), c.channel...), '|')
 		prefix := len(key)
 		for _, start := range starts {
@@ -175,7 +175,8 @@ func (s *Service) indexPrograms(ctx context.Context, state string) (*programTabl
 	}
 	if len(channels) > 0 {
 		t.gaps = make(map[accounts.ID]programRef)
-		err = s.readGuideGaps(ctx, candidates, now, func(i int, ref programRef, p xmltv.Programme) {
+		q := GuideQuery{OmitOverview: true, OmitIcon: true}
+		err = s.readGuideGaps(ctx, candidates, now, q, func(i int, ref programRef, p xmltv.Programme) {
 			ref.channel = channels[i]
 			t.gaps[itemID(programKey(ref.channel, p.Start.UTC().Format(time.RFC3339)))] = ref
 		})

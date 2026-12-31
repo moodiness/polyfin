@@ -15,7 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgproto3"
 )
 
-// The tests that run PostgreSQL need its server programs, version 18:
+// The tests that run PostgreSQL need its server programs, version 18 or 19.
 // POLYFIN_TEST_POSTGRES_BIN names their folder. POLYFIN_TEST_POSTGRES_PORT
 // gives them a port, else they take a free one: internal/desktop/app reads
 // it too, so a fixed port needs the two packages tested apart, and the
@@ -97,7 +97,11 @@ func TestClusterIsMadeOnceAndReused(t *testing.T) {
 	if err := c.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	if got := query(t, c.URL(), "SELECT current_setting('listen_addresses') || ' ' || current_database() || ' ' || current_setting('server_version_num')::int / 10000"); got != "127.0.0.1 polyfin 18" {
+	version, err := os.ReadFile(filepath.Join(c.Dir, versionFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := query(t, c.URL(), "SELECT current_setting('listen_addresses') || ' ' || current_database() || ' ' || current_setting('server_version_num')::int / 10000"); got != "127.0.0.1 polyfin "+strings.TrimSpace(string(version)) {
 		t.Errorf("settings = %q", got)
 	}
 	if got := query(t, c.url(Database), "SELECT current_setting('unix_socket_directories')"); got != "" {
@@ -259,7 +263,7 @@ func startedByHand(t *testing.T, c *Cluster) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.port = port
+	c.port.Store(int32(port))
 	if err := c.run(context.Background(), "pg_ctl", "start", "-D", c.Dir, "-l", c.Log, "-w", "-o", "-p "+strconv.Itoa(port)); err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +457,8 @@ func TestInitdbArgumentsAndURL(t *testing.T) {
 			t.Errorf("initdb arguments %q lack %q", args, want)
 		}
 	}
-	c := &Cluster{password: "abc123", serverPassword: "def456", port: 54321}
+	c := &Cluster{password: "abc123", serverPassword: "def456"}
+	c.port.Store(54321)
 	if got := c.URL(); got != "postgresql://polyfin_server:def456@127.0.0.1:54321/polyfin?sslmode=disable&require_auth=scram-sha-256" {
 		t.Errorf("URL = %q", got)
 	}
@@ -532,13 +537,53 @@ func TestPrepareRefusesAnotherMajorVersion(t *testing.T) {
 	}
 	c := &Cluster{Bin: filepath.Join(t.TempDir(), "none"), Dir: dir, Log: filepath.Join(dir, "log")}
 	_, err := c.Prepare(context.Background())
-	if err == nil || !strings.Contains(err.Error(), "PostgreSQL 17") || !strings.Contains(err.Error(), "PostgreSQL "+Major) {
+	if err == nil || !strings.Contains(err.Error(), "PostgreSQL 17") || !strings.Contains(err.Error(), "PostgreSQL 18 and 19") {
 		t.Fatalf("Prepare = %v, want a major version error", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, versionFile), []byte(Major+"\n"), 0o600); err != nil {
+	for _, major := range []string{"18", "19"} {
+		if err := os.WriteFile(filepath.Join(dir, versionFile), []byte(major+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Prepare(t.Context()); err != nil {
+			t.Fatalf("Prepare of a %s cluster: %v", major, err)
+		}
+	}
+}
+
+// Changing the binaries must be caught before recovery touches the old
+// cluster, even if a stale lock would otherwise be removed.
+func TestDifferentServerLeavesTheClusterAlone(t *testing.T) {
+	t.Parallel()
+	c := newCluster(t, postgresBin(t), t.TempDir())
+	if _, err := c.Prepare(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Prepare(context.Background()); err != nil {
-		t.Fatalf("Prepare of a %s cluster: %v", Major, err)
+	version := filepath.Join(c.Dir, versionFile)
+	data, err := os.ReadFile(version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := "19"
+	if strings.TrimSpace(string(data)) == other {
+		other = "18"
+	}
+	if err := os.WriteFile(version, []byte(other+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(c.Dir, lockFile)
+	if err := os.WriteFile(lock, []byte("stale"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		name string
+		run  func(context.Context) error
+	}{{"Start", c.Start}, {"Stop", c.Stop}} {
+		err = step.run(t.Context())
+		if err == nil || !strings.Contains(err.Error(), "installed server is PostgreSQL "+strings.TrimSpace(string(data))) {
+			t.Fatalf("%s = %v, want the version mismatch", step.name, err)
+		}
+	}
+	if got, err := os.ReadFile(lock); err != nil || string(got) != "stale" {
+		t.Fatalf("lock changed: %q, %v", got, err)
 	}
 }
