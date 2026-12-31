@@ -1,10 +1,60 @@
 package library
 
 import (
+	"context"
 	"testing"
 
 	"github.com/moodiness/polyfin/internal/addons"
 )
+
+// A sorted listing can keep the order of a whole catalog until its
+// version changes. It must not see a new page before the dates it sorts
+// by, even when another reader is still saving that page.
+func TestCatalogPoolWaitsForArrivalDatesBeforeListingAPage(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.install(addons.Shared(), pagedAddon(2, 2))
+	top := e.library(e.member, "Top").ID
+	ctx := t.Context()
+	hold, err := e.service.db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := hold.Exec(ctx, "LOCK TABLE catalog_arrivals IN SHARE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan error, 1)
+	go func() {
+		_, err := e.service.Children(ctx, e.member, top, 0, 1, "")
+		read <- err
+	}()
+	eventually(t, "the page's dates to wait for the lock", func() bool {
+		var waiting bool
+		if err := hold.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_locks
+			WHERE NOT granted AND relation = 'catalog_arrivals'::regclass
+			AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		return waiting
+	})
+	for _, service := range []*Service{e.service, e.restarted().service} {
+		page, _, ok, err := service.CatalogPool(ctx, e.member, top, "", 0)
+		if err != nil || !ok || len(page.Items) != 0 || !page.More {
+			t.Errorf("before the dates were saved: %d titles, more %t, ok %t, %v", len(page.Items), page.More, ok, err)
+		}
+	}
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-read; err != nil {
+		t.Fatal(err)
+	}
+	page, _, ok, err := e.service.CatalogPool(ctx, e.member, top, "", 0)
+	if err != nil || !ok || len(page.Items) != 2 || page.Items[0].Added == nil || page.Items[1].Added == nil {
+		t.Errorf("after the dates were saved: %d titles, ok %t, %v", len(page.Items), ok, err)
+	}
+}
 
 // The titles a sorted listing of an addon's library sorts are those read
 // of its catalog, asking the addon nothing beyond the first titles the

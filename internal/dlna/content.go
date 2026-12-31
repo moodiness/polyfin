@@ -215,6 +215,11 @@ func (s *Service) children(ctx context.Context, user accounts.User, id string, s
 	case id == resumeID:
 		return whole(s.options.Player.ContinueWatching(ctx, user))
 	case id == nextUpID:
+		// A device may keep the folder ID after it disappears from the
+		// root. Its episodes are already in Continue Watching.
+		if s.options.Settings().CombineWatchingFor(user) {
+			return nil, 0, nil
+		}
 		// Next Up describes the episodes of the page only.
 		items, total, err := s.options.Player.NextUp(ctx, user, start, count)
 		if err != nil {
@@ -459,6 +464,28 @@ func (s *Service) search(r *http.Request, action soapAction) ([][2]string, *upnp
 // didl writes objects as DIDL-Lite: containers with their posters, and
 // items with the one resource the device is offered.
 func (s *Service) didl(r *http.Request, c client, listed []object) (string, int) {
+	// Only read versions for the videos on this page. Containers, music
+	// and live channels need no video lookup, nor does a metadata request
+	// for a single item need a batch.
+	ctx := r.Context()
+	if len(listed) > 1 {
+		var videos []library.Item
+		for _, o := range listed {
+			if o.container {
+				continue
+			}
+			switch o.item.Kind {
+			case library.KindMovie, library.KindEpisode, library.KindVideo:
+				if videos == nil {
+					videos = make([]library.Item, 0, len(listed))
+				}
+				videos = append(videos, *o.item)
+			}
+		}
+		if len(videos) > 1 {
+			ctx = s.options.Library.ListingAhead(library.PerRequest(ctx), c.user, videos)
+		}
+	}
 	returned := 0
 	base := "http://" + r.Host
 	var b strings.Builder
@@ -478,7 +505,7 @@ func (s *Service) didl(r *http.Request, c client, listed []object) (string, int)
 			returned++
 			continue
 		}
-		resource, ok := s.options.Player.Resource(r.Context(), c.user, *o.item, c.profile)
+		resource, ok := s.options.Player.Resource(ctx, c.user, *o.item, c.profile)
 		if !ok {
 			continue
 		}

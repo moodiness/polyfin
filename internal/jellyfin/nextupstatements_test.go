@@ -236,4 +236,20 @@ func TestNextUpStatementsStayWithinABudget(t *testing.T) {
 		t.Errorf("empty Next Up ran %d extra statements", extra)
 	}
 	t.Logf("combined: %d statements for %d series", n, series)
+
+	// When all the rows come due, fetching descriptions and listing
+	// episodes can use the same batch of series records.
+	if _, err := s.pool.Exec(t.Context(), "UPDATE next_up_series SET check_at = now()"); err != nil {
+		t.Fatal(err)
+	}
+	options.Library.UseUsers(s.store.User)
+	counter.reset()
+	if worked, err := options.Library.UpdateNextUp(t.Context()); err != nil || worked != series {
+		t.Fatalf("refreshed %d of %d series: %v", worked, series, err)
+	}
+	individual := counter.matching("SELECT key, data FROM items WHERE id =")
+	batches := counter.matching("SELECT id, key, data FROM items WHERE id = ANY")
+	if individual != 0 || batches != 1 {
+		t.Errorf("refresh of %d series: %d individual reads, %d batches", series, individual, batches)
+	}
 }

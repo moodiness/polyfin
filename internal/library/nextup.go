@@ -443,14 +443,17 @@ func (s *Service) workOut(ctx context.Context, user accounts.User, rows []nextUp
 	for i, r := range rows {
 		series[i] = r.Series
 	}
-	kept := describedOnly(ctx)
-	if kept, err = s.withPreloaded(kept, series); err != nil {
+	ahead, err := s.withPreloaded(ctx, series)
+	if err != nil {
 		return err
 	}
 	var paused map[accounts.ID]bool
 	if fetch {
-		paused = s.nextUpFetchAll(ctx, v, rows)
+		// The refresh needs the same series records as the listing,
+		// but must still be able to open a series at its provider.
+		paused = s.nextUpFetchAll(ahead, v, rows)
 	}
+	kept := describedOnly(ahead)
 	found := s.listAll(kept, v, series)
 	entries, err := s.userData.SeriesEpisodes(ctx, user.ID, series)
 	if err != nil {

@@ -4,14 +4,17 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -67,6 +70,32 @@ func failureCode(err error) string {
 	default:
 		return errorUnreachable
 	}
+}
+
+// listFailureDetail adds only a status number or a fixed label to the
+// warning. A network error's text can include account or server details.
+func listFailureDetail(err error) slog.Attr {
+	if status, ok := errors.AsType[downloadStatus](err); ok {
+		return slog.Int("http_status", int(status))
+	}
+	if limited, ok := errors.AsType[*RateLimitError](err); ok && limited.Status != 0 {
+		return slog.Int("http_status", limited.Status)
+	}
+	switch {
+	case errors.Is(err, ErrLoginRefused):
+		return slog.String("cause", "login_refused")
+	case stremio.FailureOf(err) == stremio.FailureTimeout:
+		return slog.String("cause", "timeout")
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return slog.String("cause", "connection_refused")
+	}
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return slog.String("cause", "dns")
+	}
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return slog.String("cause", "certificate")
+	}
+	return slog.Attr{}
 }
 
 // Service stores the IPTV sources of the server and of each user, their
@@ -761,13 +790,14 @@ func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool
 			// Lock the addon first, as Update does. A plain join would
 			// still see the old account if its edit committed while this
 			// statement waited to write the source.
-			tag, err := s.db.Exec(ctx, `UPDATE iptv_sources SET checked_at = $2, error = $3, failures = failures + 1, next_try_at = $4
+			tag, saveErr := s.db.Exec(ctx, `UPDATE iptv_sources SET checked_at = $2, error = $3, failures = failures + 1, next_try_at = $4
 				WHERE addon_id = (SELECT id FROM addons WHERE id = $1 AND refreshed_at = $5 FOR UPDATE)`,
 				addon.ID, failed, code, failed.Add(wait), addon.RefreshedAt)
-			if err == nil && tag.RowsAffected() != 0 {
-				s.logger.Warn("An IPTV channel list could not be fetched", "source", addon.LogName(), "reason", code, "retry", wait.Round(time.Second))
+			if saveErr == nil && tag.RowsAffected() != 0 {
+				s.logger.Warn("An IPTV channel list could not be fetched", "source", addon.LogName(), "reason", code,
+					listFailureDetail(err), "retry", wait.Round(time.Second))
 			}
-			return nil, err
+			return nil, saveErr
 		}
 		// A provider may answer after the source has been edited. Lock
 		// in the same order as Update and keep the new account's list.

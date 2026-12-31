@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -60,11 +62,8 @@ func newSearchAddon(t *testing.T) *httptest.Server {
 	return server
 }
 
-// The title search of a local folder finds titles of the folder's kind
-// with an IMDb identifier, those of the year asked first, ten at most; an
-// unknown folder is not found, and only administrators may search.
-func TestFolderTitleSearch(t *testing.T) {
-	t.Parallel()
+func newFolderAPI(t *testing.T) (testAPI, *localfiles.Service, *addons.Store) {
+	t.Helper()
 	var folders *localfiles.Service
 	var store *addons.Store
 	api := newTestAPI(t, 10, func(o *Options, deps testDeps) {
@@ -74,6 +73,15 @@ func TestFolderTitleSearch(t *testing.T) {
 		t.Cleanup(folders.Close)
 		o.Folders, store = folders, deps.addons
 	})
+	return api, folders, store
+}
+
+// The title search of a local folder finds titles of the folder's kind
+// with an IMDb identifier, those of the year asked first, ten at most; an
+// unknown folder is not found, and only administrators may search.
+func TestFolderTitleSearch(t *testing.T) {
+	t.Parallel()
+	api, folders, store := newFolderAPI(t)
 	addon := newSearchAddon(t)
 	if _, err := store.Install(t.Context(), addons.Shared(), addon.URL+"/manifest.json", false); err != nil {
 		t.Fatal(err)
@@ -139,4 +147,70 @@ func TestFolderTitleSearch(t *testing.T) {
 		answer["error"] != "addon_unreachable" {
 		t.Errorf("an unreachable addon: %d %v", status, answer)
 	}
+}
+
+// A manual match applies to the whole series, survives a scan and can
+// be removed with the very same path the dashboard listed.
+func TestFolderMatchSurvivesScanningUntilUnlinked(t *testing.T) {
+	t.Parallel()
+	api, folders, _ := newFolderAPI(t)
+	dir := t.TempDir()
+	const show = "North & South"
+	if err := os.Mkdir(filepath.Join(dir, show), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"S01E01.mkv", "S01E02.mkv"} {
+		if err := os.WriteFile(filepath.Join(dir, show, file), []byte("video"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	folder, err := folders.Add(t.Context(), localfiles.NewFolder{Name: "Shows", Path: dir, Kind: localfiles.KindShows})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := folders.Scan(t.Context(), folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	admin, viewer := api.signedIn("root", true), api.signedIn("viewer", false)
+	base := "/scopes/shared/folders/" + folder.ID.String()
+	call := func(b browser, method, suffix string, body any, want int) map[string]any {
+		t.Helper()
+		status, answer, _ := b.call(method, base+suffix, body)
+		if status != want {
+			t.Fatalf("%s %s: %d %v, want %d", method, suffix, status, answer, want)
+		}
+		return answer
+	}
+	unmatched := func() string {
+		t.Helper()
+		answer := call(admin, http.MethodGet, "/unmatched", nil, http.StatusOK)
+		files, _ := answer["files"].([]any)
+		if len(files) != 2 || files[0].(map[string]any)["unit"] != show {
+			t.Fatalf("unmatched: %v", answer)
+		}
+		return files[0].(map[string]any)["path"].(string)
+	}
+	path := unmatched()
+	link := map[string]string{"path": path, "imdbId": "tt0100000"}
+	call(viewer, http.MethodPut, "/links", link, http.StatusForbidden)
+	call(admin, http.MethodPut, "/links", map[string]string{"path": path, "imdbId": "invalid"}, http.StatusBadRequest)
+	call(admin, http.MethodPut, "/links", link, http.StatusOK)
+	call(viewer, http.MethodPost, "/scan", nil, http.StatusForbidden)
+	call(admin, http.MethodPost, "/scan", nil, http.StatusAccepted)
+	if err := folders.Scan(t.Context(), folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	shows := call(admin, http.MethodGet, "/shows", nil, http.StatusOK)
+	list, _ := shows["shows"].([]any)
+	if len(list) != 1 || list[0].(map[string]any)["imdbId"] != link["imdbId"] || list[0].(map[string]any)["files"] != float64(2) {
+		t.Fatalf("after the scan: %v", shows)
+	}
+	for _, suffix := range []string{"/unlisted", "/looser"} {
+		call(viewer, http.MethodGet, suffix, nil, http.StatusForbidden)
+		call(admin, http.MethodGet, suffix, nil, http.StatusOK)
+	}
+	unlink := "/links?path=" + url.QueryEscape(path)
+	call(viewer, http.MethodDelete, unlink, nil, http.StatusForbidden)
+	call(admin, http.MethodDelete, unlink, nil, http.StatusOK)
+	unmatched()
 }
