@@ -318,6 +318,15 @@ func refreshing(ctx context.Context) bool {
 	return asked
 }
 
+// A guide waiting for channels retries an empty first page on its own
+// schedule. An empty later page still means the end of the catalog.
+type guideRetryKey struct{}
+
+func (s *Service) freshPage(ctx context.Context, key pageKey, kept fetched[[]stremio.Meta]) bool {
+	return kept.fresh(s.now(), s.catalogLife()) &&
+		(key.skip != 0 || len(kept.value) != 0 || ctx.Value(guideRetryKey{}) == nil)
+}
+
 // page returns the catalog page starting at skip (see readPage). A failure
 // names the addon and the catalog (see AddonError).
 func (s *Service) page(ctx context.Context, src source, skip int) ([]stremio.Meta, error) {
@@ -360,7 +369,7 @@ func (s *Service) readPage(ctx context.Context, src source, skip int) ([]stremio
 	}
 	key := src.key(skip)
 	if kept, ok := s.memoryPage(key); ok {
-		if !src.snapshot && key.search == "" && !kept.fresh(s.now(), s.catalogLife()) {
+		if !src.snapshot && key.search == "" && !s.freshPage(ctx, key, kept) {
 			if refreshing(ctx) {
 				return s.refetchPage(ctx, src, key, kept.value)
 			}
@@ -434,7 +443,7 @@ func (s *Service) keptOrFetchedPage(ctx context.Context, src source, key pageKey
 		}
 	}
 	if kept, ok := s.loadPage(ctx, src, key); ok {
-		if !kept.fresh(s.now(), s.catalogLife()) {
+		if !s.freshPage(ctx, key, kept) {
 			if refreshing(ctx) {
 				return s.refetchPage(ctx, src, key, kept.value)
 			}
@@ -505,7 +514,7 @@ func (s *Service) cachedPage(key pageKey) ([]stremio.Meta, bool) {
 // one for a read that refreshes.
 func (s *Service) readyPage(ctx context.Context, key pageKey) ([]stremio.Meta, bool) {
 	kept, ok := s.memoryPage(key)
-	if !ok || refreshing(ctx) && key.search == "" && !kept.fresh(s.now(), s.catalogLife()) {
+	if !ok || refreshing(ctx) && key.search == "" && !s.freshPage(ctx, key, kept) {
 		return nil, false
 	}
 	return kept.value, true
@@ -521,6 +530,9 @@ func (s *Service) refetchPage(ctx context.Context, src source, key pageKey, stal
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		if ctx.Value(guideRetryKey{}) != nil {
+			return nil, err
 		}
 		return stale, nil
 	}

@@ -116,7 +116,7 @@ Commands:
 
 Environment:
   POLYFIN_DATABASE_URL  PostgreSQL URL (required, unless POLYFIN_DATABASE is embedded)
-  POLYFIN_DATABASE      embedded: run PostgreSQL 18 in the folder postgresql of POLYFIN_DATA_DIR, with the server programs found in PATH, instead of POLYFIN_DATABASE_URL (default: none)
+  POLYFIN_DATABASE      embedded: run PostgreSQL 18 or 19 in the folder postgresql of POLYFIN_DATA_DIR, with the server programs found in PATH, instead of POLYFIN_DATABASE_URL (default: none)
   POLYFIN_SECRET_KEY    key the stored keys and tokens are encrypted with: 32 bytes in base64, from openssl rand -base64 32 (default: none, stored unencrypted)
   POLYFIN_DATA_DIR      absolute path of the folder Polyfin keeps its files in: the cache, and the default recordings and backups folders (default: polyfin-server in the configuration folder of the user Polyfin runs as)
   POLYFIN_LISTEN        HTTP address (default :8096)

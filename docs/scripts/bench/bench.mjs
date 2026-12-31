@@ -17,6 +17,7 @@ import {
   viewer,
 } from './lib.mjs'
 import { percentile, replayScreen, requestName } from './replay.mjs'
+import { statementProfile } from './statements.mjs'
 
 /** Each Polyfin's metrics token, as readHeap gets it: null when the metrics cannot be read. */
 const metricsTokens = new WeakMap()
@@ -61,7 +62,7 @@ await run(async () => {
   // Enable metrics before the SQL and heap samples so the first run does
   // not include creating the metrics token.
   await readHeap(polyfin)
-  const calls = values.sql ? await statements(values) : 0
+  const before = values.sql ? await statements(values) : null
   await measured(polyfin, settled.process, 'warm', async () => {
     for (const screen of file.screens) {
       await replayScreen(screen, client)
@@ -70,7 +71,8 @@ await run(async () => {
       }
     }
   })
-  if (values.sql) settled.process.warm.sqlCalls = (await statements(values)) - calls
+  if (before)
+    Object.assign(settled.process.warm, statementProfile(before, await statements(values)))
   if (coldRuns > 0) {
     log(`Cold: ${coldRuns} runs of each screen, each right after a restart`)
     await measured(polyfin, settled.process, 'cold', async () => {
@@ -121,15 +123,19 @@ await run(async () => {
   return 0
 })
 
-/** Count only the scratch database. Never reset a shared server's counters. */
+/** Read only the scratch database's counters. Keep SQL and parameter values out of the report. */
 async function statements(values) {
   const { rows } = await query(
     values['database-url'],
-    `SELECT coalesce(sum(calls), 0) AS calls FROM pg_stat_statements
-     WHERE dbid = (SELECT oid FROM pg_database WHERE datname = $1) AND toplevel`,
+    `SELECT queryid::text AS id, sum(calls) AS calls, sum(total_exec_time) AS ms,
+            sum(rows) AS rows, sum(shared_blks_hit) AS hits, sum(shared_blks_read) AS reads,
+            sum(temp_blks_written) AS written
+     FROM pg_stat_statements(false)
+     WHERE dbid = (SELECT oid FROM pg_database WHERE datname = $1) AND toplevel
+     GROUP BY queryid`,
     [values.database],
   )
-  return Number(rows[0].calls)
+  return rows
 }
 
 /** jellyfin-web's client, signed in as the bench's viewer, for the replays. */

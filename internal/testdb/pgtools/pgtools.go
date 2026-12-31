@@ -15,7 +15,7 @@ import (
 	"github.com/moodiness/polyfin/internal/testfs"
 )
 
-// ServerPath gives a test restore a PATH with the PostgreSQL 18 server
+// ServerPath gives a test restore a PATH with the PostgreSQL 18 or 19 server
 // programs. Some runners supply the server alongside the client tools.
 func ServerPath(t *testing.T) string {
 	t.Helper()
@@ -23,12 +23,12 @@ func ServerPath(t *testing.T) string {
 	if bin == "" {
 		restore := os.Getenv("POLYFIN_TEST_PG_RESTORE")
 		if restore == "" {
-			t.Skip("no PostgreSQL 18 tools configured")
+			t.Skip("no PostgreSQL 18 or 19 tools configured")
 		}
 		bin = filepath.Dir(restore)
 	}
 	if _, err := exec.LookPath(filepath.Join(bin, "pg_ctl")); err != nil {
-		t.Skip("a test restore needs PostgreSQL 18's server programs")
+		t.Skip("a test restore needs PostgreSQL 18 or 19 server programs")
 	}
 	return bin + string(os.PathListSeparator) + os.Getenv("PATH")
 }

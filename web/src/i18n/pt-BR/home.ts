@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.183.0':
+          'O Polyfin mantém o guia de TV e volta a buscar as listas de canais indisponíveis. A contagem de episódios por temporada e o registro do progresso estão mais rápidos. Agora você pode usar um servidor externo com PostgreSQL 19.',
         '0.182.0':
           'Se você terminou um episódio ontem, o próximo aparece em “Continuar assistindo” antes de um filme que você pausou no mês passado.',
         '0.181.0':

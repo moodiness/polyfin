@@ -17,7 +17,7 @@ import (
 
 var (
 	ErrCheckingRestore  = errors.New("a test restore is running")
-	ErrCheckUnavailable = errors.New("a test restore needs PostgreSQL 18's server programs")
+	ErrCheckUnavailable = errors.New("a test restore needs PostgreSQL 18 or 19 server programs")
 	ErrCheckDatabase    = errors.New("could not run the temporary database for the test restore")
 	ErrCheckFailed      = errors.New("the backup could not be restored and migrated in the temporary database")
 )

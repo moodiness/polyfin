@@ -487,6 +487,33 @@ export async function tableSizes(databaseUrl) {
 /** The counts the import itself moves: the users' browsing and history move the others. */
 const importCounts = ['titles.movie', 'titles.series', 'streams', 'channels', 'programmes']
 
+function addLibrary(api, account) {
+  return api.post('/admin/api/scopes/shared/iptv', {
+    name: 'Bench TV',
+    ...account,
+    userAgent: '',
+    providerGuide: true,
+    guideUrl: '',
+    options: { liveTv: true, movies: true, series: true },
+  })
+}
+
+// Give the playback bench the same catalog and guide, on its own server
+// and a private provider port. No extra playback history for its viewers.
+export async function importLibrary(api, polyfin, databaseUrl) {
+  const [port] = await freePorts(1)
+  const provider = await startProvider({ 'provider-port': port })
+  const since = Date.now()
+  await addLibrary(api, {
+    kind: 'xtream',
+    server: provider.url,
+    username: 'user',
+    password: 'secret',
+  })
+  const { stored } = await settle(databaseUrl, since, polyfin, true)
+  if (!importCounts.every((key) => stored[key] > 0)) throw new Error('incomplete library import')
+}
+
 /**
  * Waits for the first import to settle: what it stores unchanged, and, when quiet, Polyfin
  * under 5 % of a core, for half a minute. Reports what is stored as it goes, and when each
@@ -550,14 +577,7 @@ async function seed({ values, provider, polyfin, databaseUrl, onImporting, onWin
   for (const by of ['group', 'movie', 'series']) {
     await api.post('/admin/api/scopes/shared/iptv/preview', { ...account, by, q: '' })
   }
-  const adding = api.post('/admin/api/scopes/shared/iptv', {
-    name: 'Bench TV',
-    ...account,
-    userAgent: '',
-    providerGuide: true,
-    guideUrl: '',
-    options: { liveTv: true, movies: true, series: true },
-  })
+  const adding = addLibrary(api, account)
   let addSeconds = 0
   const settled = adding.then(() => {
     addSeconds = (Date.now() - since) / 1000

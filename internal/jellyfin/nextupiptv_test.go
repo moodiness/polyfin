@@ -387,6 +387,28 @@ func TestIPTVNextUpStatementsAfterARestart(t *testing.T) {
 	}
 }
 
+func TestContinueWatchingChecksEachSourceOncePerRequest(t *testing.T) {
+	t.Parallel()
+	x := newIPTVShows(t, 6, 1, 3)
+	x.setting(t, func(s *accounts.Settings) { s.PrepareAhead = false })
+	now := time.Now().UTC()
+	for i := range 6 {
+		x.started(t, fmt.Sprintf("Show %02d", i), "S1E2", now.Add(time.Duration(i)*time.Minute))
+	}
+	counter := &statementCounter{}
+	x.testServer = x.restartedCounting(t, counter)
+	for range 2 {
+		counter.reset()
+		names, total := x.list(t, "/UserItems/Resume?fields=Path,MediaSourceCount")
+		if len(names) != 6 || total != 6 {
+			t.Fatalf("resume: %q, total %d", names, total)
+		}
+		if n := counter.matching("title_versions FROM iptv_sources WHERE addon_id"); n != 1 {
+			t.Errorf("checked one IPTV source %d times for six episodes, want once", n)
+		}
+	}
+}
+
 // After its answer, Next Up records the episodes of its series it does
 // not show, as their listing would: a search by name finds them.
 func TestNextUpRecordsTheEpisodesItDoesNotShow(t *testing.T) {

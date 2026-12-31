@@ -44,7 +44,7 @@ node docs/scripts/bench/bench.mjs \
 | `--cold-runs`     | 20                              | The cold runs of each screen, each right after a restart of Polyfin; 0 for none.                                                   |
 | `--during-import` | off                             | Seeds afresh and replays the screens while the first import runs, then measures as usual. The import is short: few runs fit in it. |
 | `--requests`      | off                             | Prints each request's times too.                                                                                                   |
-| `--sql`           | off                             | Counts top-level PostgreSQL statements on the bench database during the settled warm phase.                                        |
+| `--sql`           | off                             | Profiles top-level PostgreSQL statements on the bench database during the settled warm phase.                                      |
 | `--report-only`   | off                             | Reports absolute budget overruns and lets the separate comparison decide whether to fail. Errors still fail the run.               |
 | `--json`          | none                            | A file to write every time measured, with the seed's counts.                                                                       |
 | `--provider-port` | 47391                           | The port of the synthetic provider. The bench database keeps its address: keep the same port.                                      |
@@ -56,6 +56,12 @@ PostgreSQL's autovacuum counts a table's rows a minute or more after they are wr
 So each run that seeds, the first one, `--fresh` or `--during-import`, keeps autovacuum away from every table of the bench database, from Polyfin's first start until the users' history is filled. It then replays the screens, warm only, and prints the tables whose statistics count less than half their rows (`Statistics behind`). Autovacuum is let back and the database analyzed before the settled runs. A run that reuses the bench database skips it: its window has passed.
 
 The run fails when a screen passes its budget there, or when its warm p50 there is more than a quarter, and at least 20 ms, above the settled one: the statistics Polyfin takes itself should plan its reads as autovacuum's do. Before a release, run it with `--fresh --during-import`, which covers both. The window the IPTV titles had before Polyfin analyzed them fails it: each title lookup of Next Up read every title of its type, and Home's warm p50 was 293 to 304 ms against 188 to 212 settled.
+
+## Reading the SQL profile
+
+With `--sql --json results.json`, look under `results.settled.process.warm`. The `sqlCalls` total is also used by the comparison. The `statements` array ranks query IDs by total execution time during the same interval. Each entry includes calls, total and mean milliseconds, returned or affected rows, shared blocks hit and read, and temporary blocks written. This includes the warm-up replay. SQL time can overlap across connections.
+
+The report omits SQL text and parameter values. While the isolated database is still running, match the ID as text with `queryid::text` in `pg_stat_statements` for that database. IDs can change between PostgreSQL versions. Counters are read without a reset. If counters disappear or decrease during a replay, run it again on a quiet instance with enough room for the statements.
 
 ## Pull request comparison
 
@@ -105,6 +111,14 @@ node fluidity.mjs --viewers 8 --runs 300 --latency 5 --stream-delay 30 --verify-
 With `--verify-diagnostics`, the bench then checks each account’s completed transfers against the administrator’s filtered view. It signs in as a member and checks that asking for another account still returns only the member’s requests, with private labels removed. This runs outside the timing window.
 
 A failed request or a mismatch fails the run. The JSON gives each round's elapsed milliseconds for the whole group to start, seek and stop, and the server's resident memory in MiB after the round. The one-second wait after starting is excluded from the three timings. This checks server delivery and account isolation. The clients do not decode video or measure frame drops.
+
+To measure the cost of browsing during playback, add `--browse`. This also needs Go to serve the synthetic library. Three more accounts request a day of programmes for 500 channels, search the catalog, and search live programmes. Both searches use “show”. The bench checks that the viewers are playing and each browsing request returns results.
+
+```bash
+node fluidity.mjs --viewers 4 --browse --runs 21 --latency 5 --stream-delay 30 --source-rate 4 --verify-diagnostics --json mixed.json
+```
+
+In each round, the viewers read another MiB each together. Under `samples[].browsing.isolated`, the group read and the three browsing requests run one after another. Under `mixed`, all four operations run concurrently. The bench alternates which case goes first. Compare `readMs` (the group, including byte checks), `gridMs`, `titlesMs` and `programsMs` after dropping the first round for warm-up. The mixed sample's `overlapMs` measures the time common to all four operations on the client. A cache hit can make a video read shorter than the source rate suggests.
 
 For at least two days of playback and idle periods, use a fresh journal path and leave the machine awake.
 

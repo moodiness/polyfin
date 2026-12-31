@@ -218,25 +218,45 @@ func (panicSeeker) Seek(offset int64, whence int) (int64, error) {
 func TestAPanicServingAShareFileIsLogged(t *testing.T) {
 	t.Parallel()
 	var logs syncBuffer
-	list := listing{files: map[string]found{"clip.mkv": {size: 100}},
-		open: func(context.Context, string) (io.ReadCloser, error) { return panicSeeker{}, nil }}
+	// With no extension ServeContent reads to identify the file before
+	// sending headers. With a known type it writes the headers first.
+	broken := []string{"clip", "clip.mp4", "clip.mkv"}
+	list := listing{files: map[string]found{"good.mp4": {size: 4}},
+		open: func(_ context.Context, rel string) (io.ReadCloser, error) {
+			if rel == "good.mp4" {
+				return readSeekNopCloser{strings.NewReader("good")}, nil
+			}
+			return panicSeeker{}, nil
+		}}
+	for _, name := range broken {
+		list.files[name] = found{size: 100}
+	}
 	target, stop, err := probeServer(list, slog.New(slog.NewTextHandler(&logs, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stop()
-	for range 2 {
-		address := target("clip.mkv")
+	for _, name := range broken {
+		address := target(name)
 		response, err := probeClient(t, address).Get(address)
 		if err == nil {
 			_, err = io.ReadAll(response.Body)
 			response.Body.Close()
 		}
 		if err == nil {
-			t.Fatal("the file that panicked was served whole")
+			t.Errorf("%s: the failed read returned a complete HTTP response (%s)", name, response.Status)
 		}
 	}
-	if out := logs.String(); strings.Count(out, "Serving a file of a share to ffprobe ended on a panic") != 2 || !strings.Contains(out, "stack=") {
+	if out := logs.String(); strings.Count(out, "Serving a file of a share to ffprobe ended on a panic") != len(broken) || !strings.Contains(out, "stack=") {
 		t.Fatalf("the panics were not logged with their stack: %s", out)
+	}
+	address := target("good.mp4")
+	response, err := probeClient(t, address).Get(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if data, err := io.ReadAll(response.Body); err != nil || string(data) != "good" {
+		t.Fatalf("next file: %q, %v", data, err)
 	}
 }

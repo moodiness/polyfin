@@ -13,7 +13,18 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import puppeteer from 'puppeteer-core'
 import { checkDiagnostics, endurance, withJournal } from './endurance.mjs'
-import { adminClient, atExit, log, query, repoDir, run, sleep, startPolyfin } from './lib.mjs'
+import {
+  adminClient,
+  atExit,
+  importLibrary,
+  jellyfinClient,
+  log,
+  query,
+  repoDir,
+  run,
+  sleep,
+  startPolyfin,
+} from './lib.mjs'
 
 /** The users: one keeps the server's theme, LumaaGlaass, the other has jellyfin-web's own look. */
 const users = {
@@ -129,6 +140,7 @@ const values = parseArgs({
     runs: { type: 'string', default: '10' },
     parallel: { type: 'string' },
     viewers: { type: 'string' },
+    browse: { type: 'boolean' },
     journal: { type: 'string' },
     interval: { type: 'string' },
     'verify-diagnostics': { type: 'boolean', default: false },
@@ -521,7 +533,45 @@ async function startStage(media, runs, viewers = Object.values(users)) {
     })
     await setUp()
   }
-  return { polyfin, fixture, api, dir, reset }
+  return { polyfin, fixture, api, dir, reset, databaseUrl: own.toString() }
+}
+
+// Resolve the channels before timing so the programme request itself
+// runs alongside the video reads. Each request gets a different account.
+async function browsing(api, polyfin, databaseUrl) {
+  await importLibrary(api, polyfin, databaseUrl)
+  const browser = async (name) => {
+    const user = { name, password: randomUUID() }
+    await api.post('/admin/api/users', { ...user, isAdministrator: false })
+    return jellyfinClient(polyfin.url, user, name)
+  }
+  const guide = await browser('Guide')
+  const titles = await browser('Titles')
+  const shows = await browser('Shows')
+  const { Items } = await guide.get('/LiveTv/Channels?Limit=500&AddCurrentProgram=false')
+  if (Items.length !== 500) throw new Error('incomplete channel page')
+  const now = Date.now()
+  const grid = {
+    UserId: guide.userId,
+    MinEndDate: new Date(now).toISOString(),
+    MaxStartDate: new Date(now + 86_400_000).toISOString(),
+    ChannelIds: Items.map((i) => i.Id).join(','),
+    SortBy: 'StartDate',
+    EnableImages: false,
+    EnableUserData: false,
+    EnableTotalRecordCount: false,
+  }
+  const search = '/Items?recursive=true&searchTerm=show&enableTotalRecordCount=false'
+  const check = async (request, name) => {
+    if (!(await request)?.Items?.length) throw new Error(`${name} returned no items`)
+  }
+  return {
+    gridMs: () => check(guide.post('/LiveTv/Programs', grid), 'Guide'),
+    titlesMs: () =>
+      check(titles.get(search + '&limit=800&includeItemTypes=Movie,Series,Episode'), 'Titles'),
+    programsMs: () =>
+      check(shows.get(search + '&limit=100&includeItemTypes=LiveTvProgram'), 'Programs'),
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1117,6 +1167,8 @@ async function concurrentStarts() {
 }
 
 async function main() {
+  if (values.browse && (!values.viewers || values.from))
+    throw new Error('--browse requires a --viewers run')
   if (values.interval !== undefined || values.journal !== undefined) {
     if (values.viewers === undefined || values.from !== undefined)
       throw new Error('--interval and --journal require a --viewers run')
@@ -1163,10 +1215,11 @@ async function main() {
     const diagnostics = values['verify-diagnostics']
     await withJournal(
       values.journal,
-      { viewers: count, rounds, interval, diagnostics },
+      { viewers: count, rounds, interval, diagnostics, browse: values.browse },
       async (record) => {
         const media = await makeMedia()
-        const { polyfin, fixture, api } = await startStage(media, 0, viewers)
+        const { polyfin, fixture, api, databaseUrl } = await startStage(media, 0, viewers)
+        const browse = values.browse && (await browsing(api, polyfin, databaseUrl))
         const apps = []
         for (const [i, user] of viewers.entries())
           apps.push(await nativeApp(polyfin.url, user, `viewer-${i}`))
@@ -1179,6 +1232,7 @@ async function main() {
           rounds,
           interval * 1000,
           record,
+          browse,
         )
         if (diagnostics) {
           const member = adminClient(polyfin.url)

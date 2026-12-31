@@ -138,7 +138,7 @@ func (s *Service) indexOf(src source, limit int) *catalogIndex {
 func (s *Service) indexedWindow(ctx context.Context, src source, index *catalogIndex, start, count int) (
 	metas []stremio.Meta, total int, done, stale bool, err error) {
 	end := start + count
-	if index == nil || end > index.listed && !index.ended {
+	if index == nil || end > index.listed && !index.ended || index.listed == 0 && ctx.Value(guideRetryKey{}) != nil {
 		return nil, 0, false, false, nil
 	}
 	if start >= index.listed {

@@ -7,8 +7,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 const block = 128 * 1024
 const ticks = 10_000_000
 
-async function readRange(file, url, authorization, start, size) {
-  const end = start + block - 1
+async function readRange(file, url, authorization, start, size, length = block) {
+  const end = start + length - 1
   const response = await fetch(url, {
     headers: { authorization, range: `bytes=${start}-${end}` },
     redirect: 'error',
@@ -17,22 +17,22 @@ async function readRange(file, url, authorization, start, size) {
   const bytes = Buffer.from(await response.arrayBuffer())
   assert.equal(response.status, 206)
   assert.equal(response.headers.get('content-range'), `bytes ${start}-${end}/${size}`)
-  assert.equal(bytes.length, block)
-  const expected = Buffer.alloc(block)
-  const { bytesRead } = await file.read(expected, 0, block, start)
-  assert.equal(bytesRead, block)
+  assert.equal(bytes.length, length)
+  const expected = Buffer.alloc(length)
+  const { bytesRead } = await file.read(expected, 0, length, start)
+  assert.equal(bytesRead, length)
   assert(bytes.equals(expected), `incorrect stream bytes at offset ${start}`)
 }
 
-// The dashboard must show each account's own pause, then no active plays.
-async function checkSessions(api, viewers, itemId) {
+// The dashboard must show each account's own play and pause, then no active plays.
+async function checkSessions(api, viewers, itemId, paused = true) {
   const sessions = await api.get('/admin/api/sessions')
   assert.equal(sessions.length, viewers.length, 'active playbacks')
   for (const { app, position } of viewers) {
     const session = sessions.find((s) => s.user.id === app.userId)
-    assert(session?.paused, 'missing paused viewer')
+    assert.equal(session?.paused, paused, 'viewer pause state')
     assert.equal(session.item?.id, itemId, 'shared title')
-    assert.equal(session.position, position / ticks, 'paused position')
+    if (paused) assert.equal(session.position, position / ticks, 'paused position')
   }
 }
 
@@ -52,15 +52,52 @@ export async function withJournal(path, options, run) {
   }
 }
 
-export async function endurance(polyfin, api, apps, itemId, media, rounds, intervalMs = 0, record) {
+// Measure the same work separately and together. Switch the order on
+// alternate rounds so cache warm-up doesn't always favor the same case.
+export async function compareLoad(round, tasks) {
+  const pair = {}
+  for (const mode of round % 2 ? ['mixed', 'isolated'] : ['isolated', 'mixed']) {
+    const times = (pair[mode] = {})
+    let lastStart = 0
+    let firstEnd = Infinity
+    const run = async ([name, task]) => {
+      const start = performance.now()
+      lastStart = Math.max(lastStart, start)
+      await task()
+      const end = performance.now()
+      firstEnd = Math.min(firstEnd, end)
+      times[name] = end - start
+    }
+    if (mode === 'mixed') {
+      await Promise.all(Object.entries(tasks).map(run))
+      times.overlapMs = firstEnd - lastStart
+      assert(times.overlapMs > 0, 'no overlap between playback and browsing')
+    } else {
+      for (const task of Object.entries(tasks)) await run(task)
+    }
+  }
+  return pair
+}
+
+export async function endurance(
+  polyfin,
+  api,
+  apps,
+  itemId,
+  media,
+  rounds,
+  intervalMs = 0,
+  record,
+  browse,
+) {
   const viewers = apps.map((app) => ({ app, position: 0 }))
   assert.equal(new Set(apps.map((app) => app.userId)).size, apps.length)
   const file = await open(media.path)
   const each = (task) => Promise.all(viewers.map(task))
   const report = (viewer, action, changes = {}) =>
     viewer.app.call('POST', '/Sessions/Playing' + action, { ...viewer.play, ...changes })
-  const range = (viewer, offset) =>
-    readRange(file, viewer.url, viewer.app.authorization(), offset, media.size)
+  const range = (viewer, offset, length) =>
+    readRange(file, viewer.url, viewer.app.authorization(), offset, media.size, length)
   const samples = []
   const started = performance.now()
   try {
@@ -93,6 +130,14 @@ export async function endurance(polyfin, api, apps, itemId, media, rounds, inter
       })
       const startMs = performance.now() - began
       await sleep(1000)
+      let browsing
+      if (browse) {
+        await checkSessions(api, viewers, itemId, false)
+        browsing = await compareLoad(round, {
+          readMs: () => each((viewer, i) => range(viewer, (4 << 20) + i * 1024, 1 << 20)),
+          ...browse,
+        })
+      }
       const seeking = performance.now()
       await each(async (viewer, i) => {
         // Different offsets reveal accidental sharing of the read position.
@@ -123,7 +168,7 @@ export async function endurance(polyfin, api, apps, itemId, media, rounds, inter
       })
       await checkSessions(api, [])
       const stopMs = performance.now() - stopping
-      const sample = { startMs, seekMs, stopMs, rssMiB: polyfin.usage().rss }
+      const sample = { startMs, seekMs, stopMs, rssMiB: polyfin.usage().rss, browsing }
       if (record)
         await record({ round: round + 1, elapsedMs: performance.now() - started, ...sample })
       else samples.push(sample)

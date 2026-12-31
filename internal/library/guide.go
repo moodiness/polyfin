@@ -132,7 +132,9 @@ func (s *Service) SpoolGuidesIn(dir string) error {
 // RefreshGuides fetches the XMLTV guides due (see addons.Guide.NextFetch),
 // or every guide when all is set, one after the other: each costs its
 // source a download. A catalog that fetched one maps its channels to its
-// guides again. The past programmes kept are deleted then (see
+// guides again. A TV addon whose list was unavailable can finish matching
+// against the saved schedules between downloads. Past programmes are
+// deleted then (see
 // SweepPrograms). The task scheduler runs it every
 // GuideCheck, and an administrator runs it with all.
 func (s *Service) RefreshGuides(ctx context.Context, all bool) error {
@@ -141,6 +143,7 @@ func (s *Service) RefreshGuides(ctx context.Context, all bool) error {
 		return err
 	}
 	hours := s.settings().LiveTvRefreshHours
+	var pending []addons.LiveCatalog
 	for _, c := range catalogs {
 		due := slices.DeleteFunc(slices.Clone(c.Guides), func(g addons.Guide) bool {
 			next := g.NextFetch(hours)
@@ -149,6 +152,19 @@ func (s *Service) RefreshGuides(ctx context.Context, all bool) error {
 		})
 		if len(due) > 0 || len(c.Guides) > 1 {
 			if err := s.refreshCatalog(ctx, c, due, false); err != nil && !errors.Is(err, addons.ErrInvalidLibrary) {
+				return err
+			}
+		}
+		if len(due) == 0 && !c.Addon.IPTV() && awaitingChannels(c) {
+			pending = append(pending, c)
+		}
+	}
+	// Give due downloads priority over matching a guide already saved.
+	for _, c := range pending {
+		if s.guideRetryDue(c) {
+			retry := context.WithValue(withRefreshing(withYielding(ctx)), guideRetryKey{}, true)
+			_, err := s.automap(retry, c, mappingPlan{mode: automapAutomatic})
+			if err != nil && !errors.Is(err, addons.ErrInvalidLibrary) {
 				return err
 			}
 		}
@@ -164,10 +180,45 @@ func (s *Service) RefreshGuides(ctx context.Context, all bool) error {
 	return nil
 }
 
-// guideState tracks when past programmes were last deleted.
+// guideState protects the sweep time and reservations for channel reads.
 type guideState struct {
 	mu        sync.Mutex
 	lastSweep time.Time
+}
+
+// A channel outage has its own backoff. Never move a guide's next XMLTV
+// download, or count a failed channel read as a failed download.
+type guideRetry struct {
+	saved time.Time
+	next  time.Time
+	tries int
+}
+
+func awaitingChannels(c addons.LiveCatalog) bool {
+	return slices.ContainsFunc(c.Guides, func(g addons.Guide) bool { return g.Error == GuideChannelsUnreachable })
+}
+
+func (s *Service) guideRetryDue(c addons.LiveCatalog) bool {
+	var saved time.Time
+	for _, g := range c.Guides {
+		if g.Error == GuideChannelsUnreachable && g.CheckedAt != nil && g.CheckedAt.After(saved) {
+			saved = *g.CheckedAt
+		}
+	}
+	s.guides.mu.Lock()
+	defer s.guides.mu.Unlock()
+	r, ok := s.guideRetries.Get(c.Key)
+	if !ok || !r.saved.Equal(saved) {
+		r = guideRetry{saved: saved, next: saved.Add(GuideCheck), tries: 1}
+	}
+	now := s.now()
+	if now.Before(r.next) {
+		return false
+	}
+	r.tries++
+	r.next = now.Add(iptv.Backoff(r.tries, time.Hour, 0))
+	s.guideRetries.Put(c.Key, r)
+	return true
 }
 
 // sweepDue reports whether past programmes are deleted now, at most every
@@ -230,7 +281,17 @@ func (s *Service) refreshCatalog(ctx context.Context, c addons.LiveCatalog, guid
 	}
 	// The download succeeded. Check the existing schedules now and
 	// finish matching when the channel list returns.
-	_, err = s.db.Exec(ctx, "UPDATE live_guides SET error = $2 WHERE id = ANY($1) AND error = ''", ids, GuideChannelsUnreachable)
+	// Mark only the generations whose channels we tried to list.
+	var saved []accounts.ID
+	var generations []int
+	for _, g := range c.Guides {
+		if slices.Contains(ids, g.ID) {
+			saved = append(saved, g.ID)
+			generations = append(generations, g.Generation)
+		}
+	}
+	_, err = s.db.Exec(ctx, `UPDATE live_guides g SET error = $3 FROM unnest($1::uuid[], $2::int[]) AS d(id, generation)
+		WHERE g.id = d.id AND g.generation = d.generation AND g.error = ''`, saved, generations, GuideChannelsUnreachable)
 	s.guideLineups.Delete(c.Key)
 	if err != nil {
 		return err
@@ -802,6 +863,24 @@ func (s *Service) guideMappings(ctx context.Context, v view, channels map[string
 	return mapped, byID, nil
 }
 
+// programmeColumns keeps each XMLTV listing's projection and scan in
+// step. prefix receives the columns identifying the channel. The genres
+// are needed even without Fields, for filters and programme flags.
+func (q GuideQuery) programmeColumns(p *xmltv.Programme, prefix ...any) (string, []any) {
+	fields := `p.starts_at, p.ends_at, p.title, p.subtitle, p.categories,
+		coalesce(p.season, 0), coalesce(p.episode, 0), p.is_new, p.previously_shown`
+	dest := append(prefix, &p.Start, &p.Stop, &p.Title, &p.SubTitle, &p.Categories, &p.Season, &p.Episode, &p.New, &p.PreviouslyShown)
+	if !q.OmitOverview {
+		fields += ", p.description"
+		dest = append(dest, &p.Description)
+	}
+	if !q.OmitIcon {
+		fields += ", p.icon"
+		dest = append(dest, &p.Icon)
+	}
+	return fields, dest
+}
+
 // guidePrograms lists the programmes the XMLTV guides of the view's live
 // TV catalogs give the channels that overlap [q.From, q.To) and that keep
 // accepts, by start time then channel number, among channels with a
@@ -824,37 +903,56 @@ func (s *Service) guidePrograms(ctx context.Context, mapped map[accounts.ID]guid
 	}
 	var guideIDs []accounts.ID
 	var xmltvIDs []string
-	var ranks []int
 	// targets lists the guide channel of each of channelIDs, in order.
 	targets := func() {
-		guideIDs, xmltvIDs, ranks = make([]accounts.ID, len(channelIDs)), make([]string, len(channelIDs)), make([]int, len(channelIDs))
+		guideIDs, xmltvIDs = make([]accounts.ID, len(channelIDs)), make([]string, len(channelIDs))
 		for i, id := range channelIDs {
-			guideIDs[i], xmltvIDs[i], ranks[i] = mapped[id].guide, mapped[id].xmltvID, i
+			guideIDs[i], xmltvIDs[i] = mapped[id].guide, mapped[id].xmltvID
 		}
 	}
+	named, filtered := programmeNames(ctx)
+	grid := !filtered && q.Limit <= 0
+	var blocks [][]Item
 	var items []Item
 	type start struct {
-		channel accounts.ID
-		at      int64
+		rank int
+		at   int64
 	}
+	last := start{rank: -1}
 	starts := map[start]bool{}
 	// add lists a programme of the channel ranked rank, as read from guide.
 	add := func(rank int, guide accounts.ID, xmltvID string, p xmltv.Programme) {
-		channel := channelIDs[rank]
-		if starts[start{channel, p.Start.UnixNano()}] || q.Limit > 0 && len(items) >= q.Limit {
-			return
+		key := start{rank, p.Start.UnixNano()}
+		if grid {
+			// A single read orders equal starts of the same channel
+			// together. Only searches and overlapping windows need a set.
+			if key == last {
+				return
+			}
+			last = key
+		} else {
+			if starts[key] || q.Limit > 0 && len(items) >= q.Limit {
+				return
+			}
+			starts[key] = true
 		}
-		starts[start{channel, p.Start.UnixNano()}] = true
+		channel := channelIDs[rank]
 		program, ok := guideItem(byID[channel], p)
 		if !ok {
 			return
 		}
 		if keep(program) {
 			s.rememberProgram(program.ID, programRef{channel: byID[channel].StremioID, guide: guide, xmltvID: xmltvID, start: p.Start})
+			// A day of TV can yield tens of thousands of large Items.
+			// Grow in blocks and join once, without guessing how many
+			// programmes survive the client's filters.
+			if grid && len(items) == cap(items) && len(items) >= 256 {
+				blocks = append(blocks, items)
+				items = make([]Item, 0, len(items))
+			}
 			items = append(items, program)
 		}
 	}
-	named, filtered := programmeNames(ctx)
 	if filtered {
 		if err := s.foldGuideTitles(ctx); err != nil {
 			return nil, err
@@ -868,29 +966,39 @@ func (s *Service) guidePrograms(ctx context.Context, mapped map[accounts.ID]guid
 	// Each channel's rank is its place in that order.
 	slices.SortFunc(channelIDs, byNumber)
 	targets()
+	var p xmltv.Programme
+	var ordinal int
+	fields, dest := q.programmeColumns(&p, &ordinal)
 	read := func(from, to time.Time) error {
-		rows, err := s.db.Query(ctx, `SELECT c.rank, p.guide_id, p.xmltv_id, p.starts_at, p.ends_at, p.title, p.subtitle, p.description,
-			p.categories, coalesce(p.season, 0), coalesce(p.episode, 0), p.icon, p.is_new, p.previously_shown
-			FROM unnest($1::uuid[], $2::text[], $3::int[]) AS c (guide_id, xmltv_id, rank)
+		// Read each station from its current generation's channel index.
+		// OFFSET 0 keeps the guide lookup ahead of the programme scan.
+		// The rank alone identifies the station, even for shared listings.
+		rows, err := s.db.Query(ctx, `SELECT c.rank, p.*
+			FROM unnest($1::uuid[], $2::text[]) WITH ORDINALITY AS c (guide_id, xmltv_id, rank)
 			JOIN live_guides g ON g.id = c.guide_id
-			JOIN live_guide_programmes p ON p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = c.xmltv_id
-			WHERE p.ends_at > $4 AND p.starts_at < $5 ORDER BY p.starts_at, c.rank`, guideIDs, xmltvIDs, ranks, from, to)
+			CROSS JOIN LATERAL (
+				SELECT `+fields+` FROM live_guide_programmes p
+				WHERE p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = c.xmltv_id
+					AND p.ends_at > $3 AND p.starts_at < $4 OFFSET 0
+			) p ORDER BY p.starts_at, c.rank`, guideIDs, xmltvIDs, from, to)
 		if err != nil {
 			return err
 		}
-		var p xmltv.Programme
-		var rank int
-		var guide accounts.ID
-		var xmltvID string
-		_, err = pgx.ForEachRow(rows, []any{&rank, &guide, &xmltvID, &p.Start, &p.Stop, &p.Title, &p.SubTitle, &p.Description, &p.Categories,
-			&p.Season, &p.Episode, &p.Icon, &p.New, &p.PreviouslyShown}, func() error {
-			add(rank, guide, xmltvID, p)
+		_, err = pgx.ForEachRow(rows, dest, func() error {
+			rank := ordinal - 1 // WITH ORDINALITY starts at one.
+			add(rank, guideIDs[rank], xmltvIDs[rank], p)
 			return nil
 		})
 		return err
 	}
 	if q.Limit <= 0 {
-		return items, read(q.From, q.To)
+		if err := read(q.From, q.To); err != nil {
+			return nil, err
+		}
+		if len(blocks) > 0 {
+			items = slices.Concat(append(blocks, items)...)
+		}
+		return items, nil
 	}
 	// A limited listing reads 6 hours, then a day, then the rest, which
 	// keeps each read's sort small.
@@ -916,23 +1024,19 @@ func (s *Service) guidePrograms(ctx context.Context, mapped map[accounts.ID]guid
 // guideItem describes an XMLTV programme of a channel's guide, with its
 // episode title and the guide's marks.
 func guideItem(channel *Item, p xmltv.Programme) (Item, bool) {
-	item, ok := programItem(channel, guideVideo(p), p.SubTitle)
-	item.New, item.Repeat = p.New, p.PreviouslyShown
-	return item, ok
-}
-
-// guideVideo describes an XMLTV programme as the Native EPG does, which
-// finds it again (see program). It has no identifier: a programme is
-// identified by its start.
-func guideVideo(p xmltv.Programme) stremio.Video {
-	return stremio.Video{
+	// Match the whole seconds of the RFC3339 listing. Only the start
+	// needs its text form, for the identifier (see programIndex).
+	start, end := p.Start.UTC().Truncate(time.Second), p.Stop.UTC().Truncate(time.Second)
+	video := stremio.Video{
 		Title:     p.Title,
 		Overview:  p.Description,
 		Thumbnail: p.Icon,
 		Season:    stremio.Number(p.Season),
 		Episode:   stremio.Number(p.Episode),
-		StartTime: p.Start.UTC().Format(time.RFC3339),
-		EndTime:   p.Stop.UTC().Format(time.RFC3339),
-		Genres:    slices.Clip(p.Categories),
+		StartTime: start.Format(time.RFC3339),
+		Genres:    p.Categories,
 	}
+	item, ok := timedProgram(channel, video, p.SubTitle, &start, &end)
+	item.New, item.Repeat = p.New, p.PreviouslyShown
+	return item, ok
 }

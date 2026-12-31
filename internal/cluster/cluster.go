@@ -1,7 +1,6 @@
-// Package cluster runs the PostgreSQL 18 cluster of Polyfin Desktop, and
-// of the image whose server runs its own database (POLYFIN_DATABASE set to
-// embedded): made
-// at first start in the data folder, with a random password kept in a file
+// Package cluster runs the PostgreSQL cluster of Polyfin Desktop and of
+// the server with POLYFIN_DATABASE set to embedded. It is made at first
+// start in the data folder, with a random password kept in a file
 // only the user can read, listening on 127.0.0.1 alone, started before the
 // server and stopped after it. The server signs in as a role of its own,
 // which is no superuser (see role.go). A cluster a crash of the app left
@@ -26,16 +25,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
-
-// Major is the major version of PostgreSQL the cluster is made and run
-// with. A cluster another major version made needs moving by a backup
-// and a restore: PostgreSQL's server cannot open it.
-const Major = "18"
 
 const (
 	// User is the cluster's superuser, which only the cluster's upkeep
@@ -116,7 +111,8 @@ type Cluster struct {
 	// serverPassword is ServerUser's, made at the first Prepare and kept
 	// in memory alone.
 	serverPassword string
-	port           int
+	// URL may be read while the embedded database restarts.
+	port atomic.Int32
 }
 
 // Prepare makes the cluster when Dir has none, and reads its password. It
@@ -124,15 +120,13 @@ type Cluster struct {
 // made again: it is made beside Dir and renamed into place once complete.
 func (c *Cluster) Prepare(ctx context.Context) (bool, error) {
 	created := false
-	version, err := os.ReadFile(filepath.Join(c.Dir, versionFile))
+	_, err := readMajor(c.Dir)
 	if errors.Is(err, os.ErrNotExist) {
 		if err := c.initialize(ctx); err != nil {
 			return false, err
 		}
 		created = true
 	} else if err != nil {
-		return false, err
-	} else if err := checkMajor(c.Dir, version); err != nil {
 		return false, err
 	}
 	password, err := os.ReadFile(filepath.Join(c.Dir, passwordFile))
@@ -151,12 +145,44 @@ func (c *Cluster) Prepare(ctx context.Context) (bool, error) {
 	return created, nil
 }
 
-// checkMajor tells when version, the PG_VERSION of the cluster in dir, is
-// not Major.
-func checkMajor(dir string, version []byte) error {
-	if got := strings.TrimSpace(string(version)); got != Major {
-		return fmt.Errorf("the database cluster in %s was made by PostgreSQL %s, and this version of Polyfin runs PostgreSQL %s: "+
-			"make a backup with the Polyfin that made it, then restore it into a new, empty cluster", dir, got, Major)
+// readMajor restricts clusters to the versions tested with Polyfin.
+// The installed server must also match the data folder at every start.
+func readMajor(dir string) (string, error) {
+	version, err := os.ReadFile(filepath.Join(dir, versionFile))
+	if err != nil {
+		return "", err
+	}
+	switch got := strings.TrimSpace(string(version)); got {
+	case "18", "19":
+		return got, nil
+	default:
+		return "", fmt.Errorf("the database cluster in %s was made by PostgreSQL %s. Polyfin supports PostgreSQL 18 and 19. "+
+			"Make a backup with the original server and restore it into a new, empty cluster", dir, got)
+	}
+}
+
+// checkServer runs before recovery can stop a postmaster or remove a
+// lock. Replacing the binaries must never upgrade an existing cluster.
+func (c *Cluster) checkServer(ctx context.Context) error {
+	got, err := readMajor(c.Dir)
+	if err != nil {
+		return err
+	}
+	cmd := command(ctx, filepath.Join(c.Bin, executable("postgres")), "--version")
+	cmd.Env = environment(os.Environ())
+	cmd.WaitDelay = waitDelay
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("read the PostgreSQL server version: %w", err)
+	}
+	_, version, ok := strings.Cut(string(out), "(PostgreSQL) ")
+	major, _, dot := strings.Cut(version, ".")
+	if !ok || !dot || major == "" {
+		return errors.New("cannot identify the PostgreSQL server version")
+	}
+	if got != major {
+		return fmt.Errorf("the database cluster in %s was made by PostgreSQL %s but the installed server is PostgreSQL %s. "+
+			"Use the original server or restore a backup into a new, empty cluster", c.Dir, got, major)
 	}
 	return nil
 }
@@ -195,6 +221,9 @@ func (c *Cluster) initialize(ctx context.Context) error {
 	c.logger().Info("Creating the database cluster", "folder", c.Dir)
 	if err := c.run(ctx, "initdb", initdbArgs(building, pwfile.Name())...); err != nil {
 		return fmt.Errorf("create the database cluster: %w", err)
+	}
+	if _, err := readMajor(building); err != nil {
+		return err
 	}
 	conf, err := os.OpenFile(filepath.Join(building, "postgresql.conf"), os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
@@ -239,6 +268,9 @@ func newPassword() (string, error) {
 // creates the server's database when it has none, and hands the server's
 // role what the superuser owns in it. Prepare must have run.
 func (c *Cluster) Start(ctx context.Context) error {
+	if err := c.checkServer(ctx); err != nil {
+		return err
+	}
 	if err := c.recover(ctx); err != nil {
 		return err
 	}
@@ -274,11 +306,11 @@ func (c *Cluster) startPostgres(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		c.port = port
 		c.logger().Info("Starting the database", "port", port)
 		err = c.run(ctx, "pg_ctl", "start", "-D", c.Dir, "-l", c.Log, "-w", "-t", seconds(startWait),
 			"-o", "-p "+strconv.Itoa(port))
 		if err == nil {
+			c.port.Store(int32(port))
 			return nil
 		}
 		err = fmt.Errorf("start the database (see %s): %w", c.Log, err)
@@ -332,6 +364,13 @@ func (c *Cluster) Stop(ctx context.Context) error {
 	if _, err := os.Stat(filepath.Join(c.Dir, lockFile)); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
+	// Desktop also calls Stop after a failed start. A lock already there
+	// may belong to a cluster that these binaries must leave alone.
+	if c.port.Load() == 0 {
+		if err := c.checkServer(ctx); err != nil {
+			return err
+		}
+	}
 	err := c.run(ctx, "pg_ctl", "stop", "-D", c.Dir, "-m", "fast", "-w", "-t", seconds(stopWait))
 	if err == nil {
 		c.logger().Info("The database stopped")
@@ -352,7 +391,7 @@ func (c *Cluster) Running(ctx context.Context) bool {
 // URL is the server's database URL, its role's with the password of this
 // start: never logged.
 func (c *Cluster) URL() string {
-	return c.address(ServerUser, c.serverPassword, Database, "")
+	return address(int(c.port.Load()), ServerUser, c.serverPassword, Database, "")
 }
 
 // url is the URL of database in the cluster for the superuser, whose
@@ -360,16 +399,20 @@ func (c *Cluster) URL() string {
 // the server's role owns its database, and no function of its own is
 // run in the superuser's place.
 func (c *Cluster) url(database string) string {
-	return c.address(User, c.password, database, "&search_path=pg_catalog")
+	return c.maintenanceURL(int(c.port.Load()), database)
+}
+
+func (c *Cluster) maintenanceURL(port int, database string) string {
+	return address(port, User, c.password, database, "&search_path=pg_catalog")
 }
 
 // address is the URL of database for user. Signing in takes SCRAM, the
 // method the cluster is made with, and no other: the password is sent
 // neither as it is nor as an MD5 digest, whatever answers on the port
 // asks for, and what lets anyone in is not taken for the cluster.
-func (c *Cluster) address(user, password, database, query string) string {
+func address(port int, user, password, database, query string) string {
 	u := url.URL{Scheme: "postgresql", User: url.UserPassword(user, password),
-		Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(c.port)), Path: "/" + database,
+		Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), Path: "/" + database,
 		RawQuery: "sslmode=disable&require_auth=scram-sha-256" + query}
 	return u.String()
 }
@@ -459,10 +502,7 @@ func (c *Cluster) recover(ctx context.Context) error {
 // refuses the password is another; one that asks for it otherwise than
 // with SCRAM, or does not ask, is given nothing and counts as none.
 func (c *Cluster) probe(ctx context.Context, port int) state {
-	saved := c.port
-	c.port = port
-	address := c.url("postgres")
-	c.port = saved
+	address := c.maintenanceURL(port, "postgres")
 	attempt, cancel := context.WithTimeout(ctx, probeWait)
 	defer cancel()
 	conn, err := pgx.Connect(attempt, address)

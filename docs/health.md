@@ -153,6 +153,12 @@ An addon left 3 requests for versions in a row unanswered within 30 seconds, so 
 - It is sent as a health problem: the addon "did not answer in time", the same problem as its failure once the pause ends.
 - **What to do:** if the addon gathers other addons' versions, turn off there the one that no longer answers, or shorten how long it waits for them. Otherwise, turn the addon off.
 
+### TV channels or source unavailable
+
+**Channel list unavailable** means the guide was saved but the TV addon could not supply all the channels for [guide matching](live-tv.md#xmltv-guides). Polyfin retries the list in the background. You can leave your manual channel assignments in place.
+
+An IPTV source may have a separate problem fetching its playlist. Check the source name, reason and next retry time when shown. Open the shared source from the warning to inspect its last refresh. A successful guide download does not clear a playlist error.
+
 ### IPTV titles not described
 
 The metadata addons failed, more than once in a row, to describe titles of an Xtream account described in the background (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background)). This is a warning naming the source and counting its titles, such as `Coastline Plus: 3 titles could not be described with the metadata addons, several times in a row. They are tried again at a later description, once their wait has passed.` A server's source links to its page; a user's own source is marked with its owner.

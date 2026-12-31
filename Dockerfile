@@ -133,30 +133,26 @@ COPY third_party/jellyfin-web/LICENSE third_party/jellyfin-web/NOTICE /licenses/
 COPY --from=fonts /usr/share/fonts/truetype/dejavu/ /fonts/truetype/dejavu/
 COPY --from=fonts /usr/share/doc/fonts-dejavu-core/copyright /licenses/fonts-dejavu/
 
-# pg_dump of PostgreSQL 18, which backs the database up, and pg_restore,
-# which restores a backup from the admin app: Debian's are 17's, which
-# refuse an 18 server and its backups. They are taken, with their libpq and
-# the libraries libpq loads that the final stage lacks (both load the same
-# ones), from the official image compose.yaml runs, pinned by the digest of
-# its multi-platform index (the two digests change together): the target
-# platform's files, copied, nothing run. Both images are the same Debian.
-FROM postgres:18.6@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722 AS postgres
+# pg_dump refuses a server newer than itself. The 19 client tools back up
+# and restore external PostgreSQL 19 and 18 databases. The embedded server
+# stays on 18 so existing clusters still open. Both use Debian trixie.
+FROM postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8 AS postgres-client
 
 # The libraries go in the folder of the target platform, which a native
 # stage names: copies follow links, so each is copied by the name it is
 # loaded by. Their copyright notices go with them.
 FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS pg-dump
 ARG TARGETARCH
-COPY --from=postgres /usr/lib/postgresql/18/bin/pg_dump /usr/lib/postgresql/18/bin/pg_restore /pg-dump/usr/local/bin/
-COPY --from=postgres /usr/lib/*-linux-gnu/libpq.so.5 /usr/lib/*-linux-gnu/libldap.so.2 /usr/lib/*-linux-gnu/liblber.so.2 \
+COPY --from=postgres-client /usr/lib/postgresql/19/bin/pg_dump /usr/lib/postgresql/19/bin/pg_restore /pg-dump/usr/local/bin/
+COPY --from=postgres-client /usr/lib/*-linux-gnu/libpq.so.5 /usr/lib/*-linux-gnu/libldap.so.2 /usr/lib/*-linux-gnu/liblber.so.2 \
 	/usr/lib/*-linux-gnu/libsasl2.so.2 /usr/lib/*-linux-gnu/libgssapi_krb5.so.2 /usr/lib/*-linux-gnu/libkrb5.so.3 \
 	/usr/lib/*-linux-gnu/libk5crypto.so.3 /usr/lib/*-linux-gnu/libkrb5support.so.0 /usr/lib/*-linux-gnu/libkeyutils.so.1 \
-	/usr/lib/*-linux-gnu/libcom_err.so.2 /libraries/
-COPY --from=postgres /usr/share/doc/ /doc/
+	/usr/lib/*-linux-gnu/libcom_err.so.2 /usr/lib/*-linux-gnu/libxxhash.so.0 /libraries/
+COPY --from=postgres-client /usr/share/doc/ /doc/
 RUN case "$TARGETARCH" in amd64) triplet=x86_64-linux-gnu ;; arm64) triplet=aarch64-linux-gnu ;; *) exit 1 ;; esac \
 	&& mkdir -p "/pg-dump/usr/lib/$triplet" /pg-dump/usr/share/doc \
 	&& mv /libraries/* "/pg-dump/usr/lib/$triplet/" \
-	&& for package in postgresql-client-18 libpq5 libldap2 libsasl2-2 libgssapi-krb5-2 libkrb5-3 libk5crypto3 libkrb5support0 libkeyutils1 libcom-err2; do \
+	&& for package in postgresql-client-19 libxxhash0 libpq5 libldap2 libsasl2-2 libgssapi-krb5-2 libkrb5-3 libk5crypto3 libkrb5support0 libkeyutils1 libcom-err2; do \
 		mkdir "/pg-dump/usr/share/doc/$package" && cp "/doc/$package/copyright" "/pg-dump/usr/share/doc/$package/"; \
 	done
 
@@ -166,11 +162,13 @@ RUN case "$TARGETARCH" in amd64) triplet=x86_64-linux-gnu ;; arm64) triplet=aarc
 FROM scratch AS postgresql-client
 COPY --from=pg-dump /pg-dump/usr/ /usr/
 
+FROM postgres:18.6@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722 AS postgres
+
 # The server of PostgreSQL 18, which the image runs in its data folder
 # with POLYFIN_DATABASE=embedded: postgres, initdb and pg_ctl, their
 # modules but for JIT, which the cluster turns off, their data, and the
 # libraries they load that the image lacks, taken from the same official
-# image as pg_dump, the target platform's files, copied, nothing run.
+# image as compose.yaml, the target platform's files, copied, nothing run.
 # initdb's postgresql.conf.sample is a link to the image's own, which is
 # copied in its place; the cluster's settings, appended to it, decide.
 FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS postgresql-server-files

@@ -432,7 +432,42 @@ func (e storedEntry) same(d Data) bool {
 		e.resumeRemoved.Valid == (d.ResumeRemoved != nil) && (d.ResumeRemoved == nil || e.resumeRemoved.Time.Equal(*d.ResumeRemoved))
 }
 
+// changeValues converts both progress reports and history imports to
+// the units and bounds of user_data before sending them to PostgreSQL.
+func changeValues(d Data) storedEntry {
+	e := storedEntry{played: d.Played, count: max(d.PlayCount, 0), favorite: d.Favorite,
+		position: int64(max(d.Position, 0) / tick), runtime: int64(max(d.Runtime, 0) / tick)}
+	if d.Rating != nil {
+		e.rating = pgtype.Float8{Float64: min(max(*d.Rating, 0), 10), Valid: true}
+	}
+	if d.LastPlayed != nil {
+		e.lastPlayed = pgtype.Timestamptz{Time: *d.LastPlayed, Valid: true}
+	}
+	if d.ResumeRemoved != nil {
+		e.resumeRemoved = pgtype.Timestamptz{Time: *d.ResumeRemoved, Valid: true}
+	}
+	return e
+}
+
 func writeChanges(ctx context.Context, tx pgx.Tx, user accounts.ID, items []Item, result []Data, changed []int) error {
+	const update = `UPDATE user_data SET played = c.played, play_count = c.play_count, position_ticks = c.position_ticks,
+				runtime_ticks = c.runtime_ticks, favorite = c.favorite, rating = c.rating, last_played_at = c.last_played_at,
+				resume_removed_at = c.resume_removed_at FROM `
+	const match = ` AS c (item_id, played, play_count, position_ticks, runtime_ticks, favorite, rating, last_played_at, resume_removed_at)
+			WHERE user_data.user_id = $1 AND user_data.item_id = c.item_id
+				AND (user_data.played, user_data.play_count, user_data.position_ticks, user_data.runtime_ticks, user_data.favorite,
+					user_data.rating, user_data.last_played_at, user_data.resume_removed_at)
+				IS DISTINCT FROM (c.played, c.play_count, c.position_ticks, c.runtime_ticks, c.favorite,
+					c.rating, c.last_played_at, c.resume_removed_at)`
+	// Progress reports normally change just one row. Give the planner its
+	// primary key directly, without allocating or unnesting nine arrays.
+	if len(changed) == 1 {
+		j := changed[0]
+		e := changeValues(result[j])
+		_, err := tx.Exec(ctx, update+`(VALUES ($2::uuid, $3::bool, $4::int, $5::bigint, $6::bigint, $7::bool, $8::float8, $9::timestamptz, $10::timestamptz))`+match,
+			user, items[j].ID, e.played, int32(e.count), e.position, e.runtime, e.favorite, e.rating, e.lastPlayed, e.resumeRemoved)
+		return err
+	}
 	ids := make([]accounts.ID, len(changed))
 	played := make([]bool, len(changed))
 	counts := make([]int32, len(changed))
@@ -444,29 +479,12 @@ func writeChanges(ctx context.Context, tx pgx.Tx, user accounts.ID, items []Item
 	resumeRemoved := make([]pgtype.Timestamptz, len(changed))
 	for i, j := range changed {
 		ids[i] = items[j].ID
-		data := result[j]
-		played[i], counts[i], favorites[i] = data.Played, int32(max(data.PlayCount, 0)), data.Favorite
-		positions[i], runtimes[i] = int64(max(data.Position, 0)/tick), int64(max(data.Runtime, 0)/tick)
-		if data.Rating != nil {
-			ratings[i] = pgtype.Float8{Float64: min(max(*data.Rating, 0), 10), Valid: true}
-		}
-		if data.LastPlayed != nil {
-			lastPlayed[i] = pgtype.Timestamptz{Time: *data.LastPlayed, Valid: true}
-		}
-		if data.ResumeRemoved != nil {
-			resumeRemoved[i] = pgtype.Timestamptz{Time: *data.ResumeRemoved, Valid: true}
-		}
+		e := changeValues(result[j])
+		played[i], counts[i], favorites[i] = e.played, int32(e.count), e.favorite
+		positions[i], runtimes[i] = e.position, e.runtime
+		ratings[i], lastPlayed[i], resumeRemoved[i] = e.rating, e.lastPlayed, e.resumeRemoved
 	}
-	_, err := tx.Exec(ctx, `UPDATE user_data SET played = c.played, play_count = c.play_count, position_ticks = c.position_ticks,
-				runtime_ticks = c.runtime_ticks, favorite = c.favorite, rating = c.rating, last_played_at = c.last_played_at,
-				resume_removed_at = c.resume_removed_at
-			FROM unnest($2::uuid[], $3::bool[], $4::int[], $5::bigint[], $6::bigint[], $7::bool[], $8::float8[], $9::timestamptz[], $10::timestamptz[])
-				AS c (item_id, played, play_count, position_ticks, runtime_ticks, favorite, rating, last_played_at, resume_removed_at)
-			WHERE user_data.user_id = $1 AND user_data.item_id = c.item_id
-				AND (user_data.played, user_data.play_count, user_data.position_ticks, user_data.runtime_ticks, user_data.favorite,
-					user_data.rating, user_data.last_played_at, user_data.resume_removed_at)
-				IS DISTINCT FROM (c.played, c.play_count, c.position_ticks, c.runtime_ticks, c.favorite,
-					c.rating, c.last_played_at, c.resume_removed_at)`,
+	_, err := tx.Exec(ctx, update+`unnest($2::uuid[], $3::bool[], $4::int[], $5::bigint[], $6::bigint[], $7::bool[], $8::float8[], $9::timestamptz[], $10::timestamptz[])`+match,
 		user, ids, played, counts, positions, runtimes, favorites, ratings, lastPlayed, resumeRemoved)
 	return err
 }

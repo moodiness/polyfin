@@ -22,7 +22,7 @@ import (
 )
 
 // restoring is a service backing up and restoring a migrated database of
-// its own with PostgreSQL 18's pg_dump and pg_restore, which
+// its own with pg_dump and pg_restore, which
 // POLYFIN_TEST_PG_DUMP and POLYFIN_TEST_PG_RESTORE name: the tests skip
 // without them.
 type restoring struct {
@@ -36,7 +36,7 @@ func newRestoring(t *testing.T) *restoring {
 	t.Helper()
 	pgDump, pgRestore := os.Getenv("POLYFIN_TEST_PG_DUMP"), os.Getenv("POLYFIN_TEST_PG_RESTORE")
 	if pgDump == "" || pgRestore == "" {
-		t.Skip("POLYFIN_TEST_PG_DUMP and POLYFIN_TEST_PG_RESTORE name no pg_dump and pg_restore of PostgreSQL 18")
+		t.Skip("POLYFIN_TEST_PG_DUMP and POLYFIN_TEST_PG_RESTORE must name pg_dump and pg_restore")
 	}
 	pool := migrated.New(t)
 	r := &restoring{pool: pool, dir: t.TempDir(), logs: &bytes.Buffer{}}

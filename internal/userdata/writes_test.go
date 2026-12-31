@@ -195,6 +195,32 @@ func TestChangedMarksAreWritten(t *testing.T) {
 	}
 }
 
+func TestOneChangedMarkInABatchKeepsItsOwnID(t *testing.T) {
+	t.Parallel()
+	store, user, _ := setup(t)
+	items, _ := marks(3)
+	tx, updated := inTransaction(t, store, "user_data")
+	apply := func(item Item, d *Data) {
+		if item.ID == items[2].ID {
+			d.Position, d.PlayCount, d.Rating = time.Minute+time.Nanosecond, -1, new(12.0)
+		}
+	}
+	for range 2 {
+		if _, err := tx.ChangeEach(t.Context(), user, items, apply); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := tx.Get(t.Context(), user, []accounts.ID{items[0].ID, items[1].ID, items[2].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := got[items[2].ID]
+	if writes := updated(); writes != 1 || got[items[0].ID] != (Data{}) || got[items[1].ID] != (Data{}) ||
+		last.Position != time.Minute || last.PlayCount != 0 || last.Rating == nil || *last.Rating != 10 {
+		t.Fatalf("%d updates, stored %v", writes, got)
+	}
+}
+
 // A progress report can learn that an existing item is a song, and a
 // later report without that information must leave the mark alone.
 func TestProgressCanIdentifyASong(t *testing.T) {

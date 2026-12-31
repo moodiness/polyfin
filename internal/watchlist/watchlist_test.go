@@ -279,6 +279,37 @@ func TestOneOffImportsOnlyAdd(t *testing.T) {
 	h.want(t, "after the connection's list emptied", items(3, 1, 2)...)
 }
 
+func TestReplaceWritesOnlyMovedEntries(t *testing.T) {
+	t.Parallel()
+	h := setup(t)
+	ctx := t.Context()
+	replace := func(order ...byte) {
+		t.Helper()
+		var groups []Group
+		for _, id := range order {
+			groups = append(groups, Group{Title: item(id), Items: items(id)})
+		}
+		must(t, h.Replace(ctx, h.user, groups))
+	}
+	version := func(id byte) string {
+		t.Helper()
+		var v string
+		must(t, h.pool.QueryRow(ctx, "SELECT xmin::text FROM playlist_entries WHERE item_id = $1", item(id)).Scan(&v))
+		return v
+	}
+	replace(1, 2, 3)
+	first, third := version(1), version(3)
+	replace(1, 2, 3)
+	if version(1) != first || version(3) != third {
+		t.Error("repeating the list changed existing rows")
+	}
+	replace(1, 3, 2, 3)
+	h.want(t, "only the first occurrence counts", items(1, 3, 2)...)
+	if version(1) != first || version(3) == third {
+		t.Error("only the two swapped entries should have changed")
+	}
+}
+
 func TestReplaceClearsAllEntriesAndQueuesUnairedSeries(t *testing.T) {
 	t.Parallel()
 	h := setup(t)

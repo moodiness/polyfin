@@ -15,9 +15,9 @@ import (
 // of channels a day at a time: each programme as Jellyfin 12.4 describes
 // it for that request, streamed as it is encoded (see jsonStream), in
 // place of the full description of other listings. page is the page of
-// programmes, of total listed from start.
+// programmes, of total listed from start. Guide has already applied
+// the administrator's changes to programmes and their channels.
 func (h *Handler) writeLeanPrograms(w http.ResponseWriter, r *http.Request, page []library.Item, total, start int, fields fieldSet) {
-	page = h.Library.Overridden(page...)
 	var marks []timerMarks
 	h.markTimers(r.Context(), len(page), func(i int) (timedProgramme, bool) {
 		return timedProgramme{id: page[i].ID, name: page[i].Name, channel: page[i].Channel.ID, onChannel: true}, true
@@ -28,6 +28,7 @@ func (h *Handler) writeLeanPrograms(w http.ResponseWriter, r *http.Request, page
 		marks[i] = m
 	})
 	asked := askedProgramFields(fields)
+	reader := callerFrom(r.Context()).User.ID
 	s := newJSONStream(w, http.StatusOK)
 	defer s.close()
 	s.buf = append(s.buf, `{"Items":[`...)
@@ -39,7 +40,7 @@ func (h *Handler) writeLeanPrograms(w http.ResponseWriter, r *http.Request, page
 		if marks != nil {
 			m = marks[i]
 		}
-		s.buf = h.appendLeanProgram(s.buf, page[i], asked, m, callerFrom(r.Context()).User.ID)
+		s.buf = h.appendLeanProgram(s.buf, &page[i], asked, m, reader)
 		if !s.spill() {
 			return
 		}
@@ -101,7 +102,7 @@ func askedProgramFields(fields fieldSet) programFields {
 // Polyfin keeps its own value where Jellyfin's differs by origin: the
 // media type is Video, as the full description says, where Jellyfin says
 // the channel's with ChannelInfo and Unknown without.
-func (h *Handler) appendLeanProgram(b []byte, item library.Item, f programFields, marks timerMarks, reader accounts.ID) []byte {
+func (h *Handler) appendLeanProgram(b []byte, item *library.Item, f programFields, marks timerMarks, reader accounts.ID) []byte {
 	channel := item.Channel
 	b = append(b, '{')
 	b = appendJSONKey(b, "Name", true)
@@ -119,7 +120,7 @@ func (h *Handler) appendLeanProgram(b []byte, item library.Item, f programFields
 		b = appendJSONTime(b, time.Unix(0, 0))
 	}
 	if f.sortName {
-		if name := sortName(item); name != "" {
+		if name := sortName(*item); name != "" {
 			b = appendJSONKey(b, "SortName", false)
 			b = appendJSONString(b, name)
 		}
@@ -246,7 +247,7 @@ func (h *Handler) appendLeanProgram(b []byte, item library.Item, f programFields
 		b = appendJSONValue(b, nonNil(item.Tags))
 	}
 	if f.aspectRatio {
-		if ratio, ok := h.programAspectRatio(item); ok {
+		if ratio, ok := h.programAspectRatio(*item); ok {
 			b = appendJSONKey(b, "PrimaryImageAspectRatio", false)
 			b = appendJSONFloat(b, ratio)
 		}
@@ -277,7 +278,7 @@ func (h *Handler) appendLeanProgram(b []byte, item library.Item, f programFields
 	}
 	b = appendJSONKey(b, "StartDate", false)
 	b = appendJSONTime(b, *item.StartDate)
-	categories := programCategoriesOf(item)
+	categories := programCategoriesOf(item.Genres)
 	for _, category := range [...]struct {
 		key string
 		set bool

@@ -238,7 +238,7 @@ const system = {
         virtualChannelSource: (name: string) =>
           `The channel ${name} airs a source that no longer exists. Choose another source for it.`,
         guideChannels: (name: string) =>
-          `The guide for ${name} was saved, but the channel list was unavailable.`,
+          `The guide for ${name} was saved, but the channel list was unavailable. Polyfin will retry the channel list automatically.`,
         guide: (name: string) => `${name}: the last programme guide fetch failed.`,
         paused: (host: string) => `Thumbnails paused for ${host}: it asked to slow down.`,
         hostErrorFile: (host: string, since: string) =>

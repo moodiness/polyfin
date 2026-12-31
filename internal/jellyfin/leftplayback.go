@@ -27,14 +27,13 @@ type titleSessions struct {
 	plays map[accounts.ID]*titlePlay
 }
 
-// titlePlay remembers the current title and its conversions, the most
-// recent title left and a bounded set of session IDs for this device.
+// titlePlay remembers the current title and its conversions, the
+// recently ended titles and a bounded set of session IDs for this device.
 // A player may reopen a title without first stopping its previous stream.
 type titlePlay struct {
-	mu         sync.Mutex
-	endedTitle accounts.ID
-	endedAt    time.Time
-	title      accounts.ID
+	mu    sync.Mutex
+	ended []endedTitle
+	title accounts.ID
 	// conversionTitle stays put until a start or a named session
 	// confirms a change of title.
 	conversionTitle accounts.ID
@@ -42,6 +41,24 @@ type titlePlay struct {
 	latest          string
 	offered         string
 	seen            []string
+}
+
+// A delayed timer on a player without session IDs can outlive the next
+// playback too. Keep each title's own deadline, bounded like seen.
+type endedTitle struct {
+	title      accounts.ID
+	at         time.Time
+	keptResume bool
+}
+
+func (p *titlePlay) rememberEnd(title accounts.ID, now time.Time) {
+	p.ended = slices.DeleteFunc(p.ended, func(e endedTitle) bool {
+		return e.title == title || now.Sub(e.at) >= plays.TrailingAfterEnd
+	})
+	if len(p.ended) == maxSeenSessions {
+		p.ended = slices.Delete(p.ended, 0, 1)
+	}
+	p.ended = append(p.ended, endedTitle{title: title, at: now})
 }
 
 func newTitleSessions() *titleSessions {
@@ -78,7 +95,7 @@ func (s *titleSessions) offered(device accounts.ID, session string) {
 // A fresh session may first report progress or even stop (after a server
 // restart). Remember that stop too.
 func (p *titlePlay) accept(event playbackEvent, session string, title accounts.ID, active bool, now time.Time) bool {
-	recent := !p.endedAt.IsZero() && now.Sub(p.endedAt) < plays.TrailingAfterEnd
+	recent := len(p.ended) > 0 && now.Sub(p.ended[len(p.ended)-1].at) < plays.TrailingAfterEnd
 	known := session != "" && slices.Contains(p.seen, session)
 	switch {
 	case active && known && session != p.latest:
@@ -90,9 +107,13 @@ func (p *titlePlay) accept(event playbackEvent, session string, title accounts.I
 		if session != "" && p.latest != "" && session != p.latest && session != p.offered {
 			return false
 		}
-	case active && session == "" && event == playbackProgressed:
-		// With no ID only a different title can identify the old play.
-		if recent && title != p.title && title == p.endedTitle {
+	case session == "" && event == playbackProgressed && (!active || title != p.title):
+		// An early stop that preserved an older resume point can be
+		// followed by the player's actual seek. Never let it displace
+		// a different title that has started in the meantime.
+		if slices.ContainsFunc(p.ended, func(e endedTitle) bool {
+			return e.title == title && now.Sub(e.at) < plays.TrailingAfterEnd && (active || p.title != title || !e.keptResume)
+		}) {
 			return false
 		}
 	case !active && known && recent && event != playbackStarted:
@@ -105,12 +126,12 @@ func (p *titlePlay) accept(event playbackEvent, session string, title accounts.I
 		}
 	}
 	if event == playbackStopped {
-		p.endedTitle, p.endedAt = title, now
+		p.rememberEnd(title, now)
 		p.latest, p.offered = "", ""
 		return true
 	}
 	if active && title != p.title {
-		p.endedTitle, p.endedAt = p.title, now
+		p.rememberEnd(p.title, now)
 	}
 	if !active || title != p.title || event == playbackStarted || session != "" && session != p.latest {
 		p.latest, p.offered = session, ""

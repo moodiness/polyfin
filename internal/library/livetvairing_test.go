@@ -94,7 +94,7 @@ func TestAiringListsWhatTheWholeGuideLists(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			airing, err := e.service.airingGuidePrograms(t.Context(), mapped, byID, w[0], w[1], keep)
+			airing, err := e.service.airingGuidePrograms(t.Context(), mapped, byID, GuideQuery{From: w[0], To: w[1]}, keep)
 			if err != nil {
 				t.Fatal(err)
 			}

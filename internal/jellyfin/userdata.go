@@ -653,7 +653,7 @@ var savedReasons = map[playbackEvent]string{
 // stop whether it completed the item, as Jellyfin's PlayedToCompletion:
 // it marked the item played.
 func (h *Handler) track(ctx context.Context, user accounts.User, device accounts.Device, event playbackEvent, state playback.PlayState, positionKnown bool,
-	playing playback.NowPlaying) (item library.Item, completed, found bool) {
+	playing playback.NowPlaying, stop *endedTitle) (item library.Item, completed, found bool) {
 	deviceID := device.ID
 	id, mediaSource := state.Item, state.MediaSourceID
 	if id == (accounts.ID{}) {
@@ -765,6 +765,9 @@ func (h *Handler) track(ctx context.Context, user accounts.User, device accounts
 				// A player can report the beginning while it reopens or
 				// changes versions. Keep the saved point until there is
 				// another to save, or the user explicitly removes it.
+				if stop != nil {
+					stop.keptResume = true
+				}
 				return
 			case positionKnown:
 				completed = d.ReachCredits(state.Position, runtime, credits, thresholds)

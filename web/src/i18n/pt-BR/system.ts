@@ -247,7 +247,7 @@ const system: typeof en = {
         virtualChannelSource: (name: string) =>
           `O canal ${name} transmite uma fonte que não existe mais. Escolha outra fonte para ele.`,
         guideChannels: (name: string) =>
-          `O guia de ${name} foi salvo, mas a lista de canais estava indisponível.`,
+          `O guia de ${name} foi salvo, mas a lista de canais estava indisponível. O Polyfin buscará a lista de canais novamente de forma automática.`,
         guide: (name: string) => `${name}: a última obtenção do guia de programação falhou.`,
         paused: (host: string) =>
           `Miniaturas pausadas para ${host}: ele pediu para diminuir o ritmo.`,

@@ -6,6 +6,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -88,7 +89,7 @@ func (s *Service) longestProgrammes(ctx context.Context, guides []accounts.ID) (
 // in it: those that started after the window's start, less the guide's
 // longest programme. A programme read otherwise from every one of the
 // channel's programmes since yesterday, to find the one airing now.
-func (s *Service) airingGuidePrograms(ctx context.Context, mapped map[accounts.ID]guideMapping, byID map[accounts.ID]*Item, from, to time.Time,
+func (s *Service) airingGuidePrograms(ctx context.Context, mapped map[accounts.ID]guideMapping, byID map[accounts.ID]*Item, q GuideQuery,
 	keep func(Item) bool) ([]Item, error) {
 	if len(mapped) == 0 {
 		return nil, nil
@@ -117,19 +118,22 @@ func (s *Service) airingGuidePrograms(ctx context.Context, mapped map[accounts.I
 		if !ok {
 			span.generation = -1
 		}
-		generations[i], since[i] = span.generation, from.Add(-span.longest-time.Second)
+		generations[i], since[i] = span.generation, q.From.Add(-span.longest-time.Second)
 	}
+	var p xmltv.Programme
+	var channel, guide accounts.ID
+	var xmltvID string
+	fields, dest := q.programmeColumns(&p, &channel, &guide, &xmltvID)
 	// Each channel's programmes are read by the guide's index, from the
 	// earliest start that may still air in the window.
-	rows, err := s.db.Query(ctx, `SELECT c.channel_id, c.guide_id, c.xmltv_id, p.starts_at, p.ends_at, p.title, p.subtitle, p.description,
-		p.categories, coalesce(p.season, 0), coalesce(p.episode, 0), p.icon, p.is_new, p.previously_shown
+	rows, err := s.db.Query(ctx, `SELECT c.channel_id, c.guide_id, c.xmltv_id, `+fields+`
 		FROM unnest($1::uuid[], $2::uuid[], $3::text[], $4::int[], $5::int[], $6::timestamptz[])
 			AS c (channel_id, guide_id, xmltv_id, rank, generation, since)
 		JOIN live_guides g ON g.id = c.guide_id
 		JOIN live_guide_programmes p ON p.guide_id = g.id AND p.generation = g.generation AND p.xmltv_id = c.xmltv_id
 			AND p.starts_at > CASE WHEN g.generation = c.generation THEN c.since ELSE '-infinity' END
 		WHERE p.ends_at > $7 AND p.starts_at < $8
-		ORDER BY p.starts_at, c.rank`, channelIDs, guideIDs, xmltvIDs, ranks, generations, since, from, to)
+		ORDER BY p.starts_at, c.rank`, channelIDs, guideIDs, xmltvIDs, ranks, generations, since, q.From, q.To)
 	if err != nil {
 		return nil, err
 	}
@@ -139,11 +143,7 @@ func (s *Service) airingGuidePrograms(ctx context.Context, mapped map[accounts.I
 	}
 	starts := map[start]bool{}
 	var items []Item
-	var p xmltv.Programme
-	var channel, guide accounts.ID
-	var xmltvID string
-	_, err = pgx.ForEachRow(rows, []any{&channel, &guide, &xmltvID, &p.Start, &p.Stop, &p.Title, &p.SubTitle, &p.Description, &p.Categories,
-		&p.Season, &p.Episode, &p.Icon, &p.New, &p.PreviouslyShown}, func() error {
+	_, err = pgx.ForEachRow(rows, dest, func() error {
 		if starts[start{channel, p.Start.UnixNano()}] {
 			return nil
 		}
@@ -216,19 +216,20 @@ func compareFirst(first map[accounts.ID]bool, a, b accounts.ID) int {
 // channels first holds before the others. Listings mostly read them in
 // order already.
 func sortPrograms(programs []Item, byChannel bool, first map[accounts.ID]bool) {
-	compare := func(a, b Item) int {
-		if c := a.StartDate.Compare(*b.StartDate); c != 0 {
-			return c
-		}
-		return CompareChannelNumbers(a.Channel.Number, b.Channel.Number)
-	}
-	if byChannel {
-		compare = func(a, b Item) int {
+	// Compare in place: copying two full items at each step costs even
+	// when the entire listing is already in order.
+	less := func(i, j int) bool {
+		a, b := &programs[i], &programs[j]
+		if byChannel {
 			return cmp.Or(compareFirst(first, a.Channel.ID, b.Channel.ID), CompareChannelNumbers(a.Channel.Number, b.Channel.Number),
-				a.StartDate.Compare(*b.StartDate))
+				a.StartDate.Compare(*b.StartDate)) < 0
 		}
+		if c := a.StartDate.Compare(*b.StartDate); c != 0 {
+			return c < 0
+		}
+		return CompareChannelNumbers(a.Channel.Number, b.Channel.Number) < 0
 	}
-	if !slices.IsSortedFunc(programs, compare) {
-		slices.SortStableFunc(programs, compare)
+	if !sort.SliceIsSorted(programs, less) {
+		sort.SliceStable(programs, less)
 	}
 }

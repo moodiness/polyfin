@@ -3,7 +3,34 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { withJournal } from './endurance.mjs'
+import { compareLoad, withJournal } from './endurance.mjs'
+
+test('playback and browsing run separately and together in alternating order', async () => {
+  for (const round of [0, 1]) {
+    const calls = []
+    const task = (name) => async () => {
+      calls.push(name)
+      await new Promise((resolve) => setImmediate(resolve))
+      calls.push(name + ' done')
+    }
+    const result = await compareLoad(round, { readMs: task('read'), gridMs: task('grid') })
+    const isolated = ['read', 'read done', 'grid', 'grid done']
+    const mixed = ['read', 'grid', 'read done', 'grid done']
+    assert.deepEqual(calls, round ? [...mixed, ...isolated] : [...isolated, ...mixed])
+    assert(result.mixed.overlapMs > 0)
+    for (const sample of Object.values(result)) assert(sample.readMs > 0 && sample.gridMs > 0)
+  }
+})
+
+test('a failed search fails the entire pair', async () => {
+  const search = async () => {
+    throw new Error('incomplete search')
+  }
+  await assert.rejects(
+    compareLoad(1, { readMs: async () => {}, titlesMs: search }),
+    /incomplete search/,
+  )
+})
 
 const options = { viewers: 8, rounds: 2, interval: 60, diagnostics: true }
 

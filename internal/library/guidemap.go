@@ -109,7 +109,7 @@ func (s *Service) checkGuideLineup(ctx context.Context, src source, metas []stre
 			return nil, err
 		}
 		current, complete, err := s.catalogChannels(withKeptOnly(ctx), c)
-		if err != nil || !complete {
+		if err != nil || !complete || len(current) == 0 {
 			return nil, err
 		}
 		if last, ok := s.guideLineups.Get(key); ok && last == guideLineupPrint(current) {
@@ -211,8 +211,27 @@ func (s *Service) automap(ctx context.Context, c addons.LiveCatalog, plan mappin
 		if errors.As(err, &pgErr) {
 			return AutomapResult{}, err
 		}
+		if ctx.Value(guideRetryKey{}) != nil {
+			// The catalog already has a warning. A continued outage is
+			// expected, unlike a database error or cancellation.
+			return AutomapResult{}, nil
+		}
 		s.logger.Warn("A live TV catalog could not be listed to map its guides", "catalog", c.Catalog.ID, "error", err)
 		return AutomapResult{}, errChannelsUnreachable
+	}
+	if ctx.Value(guideRetryKey{}) != nil {
+		// A scheduled retry must leave existing matches alone until
+		// every section returns. A newer download or edit wins.
+		if !complete || len(metas) == 0 {
+			return AutomapResult{}, nil
+		}
+		current, err := s.addons.LiveCatalogOf(ctx, c.Scope, c.Key)
+		if err != nil || !current.Addon.Enabled || !current.Addon.RefreshedAt.Equal(c.Addon.RefreshedAt) ||
+			current.Addon.ManifestURL != c.Addon.ManifestURL || !slices.EqualFunc(current.Guides, c.Guides, func(a, b addons.Guide) bool {
+			return a.ID == b.ID && a.Generation == b.Generation && a.Error == b.Error
+		}) {
+			return AutomapResult{}, err
+		}
 	}
 	return s.mapChannels(ctx, c, plan, metas, complete)
 }
@@ -243,6 +262,11 @@ func (s *Service) mapChannels(ctx context.Context, c addons.LiveCatalog, plan ma
 	existing, err := s.catalogMaps(ctx, c.Key)
 	if err != nil {
 		return AutomapResult{}, err
+	}
+	// An addon can return an empty page during an outage. Keep the last
+	// matches and manual choices until it lists channels again.
+	if !c.Addon.IPTV() && len(metas) == 0 && (len(existing) > 0 || awaitingChannels(c)) {
+		return AutomapResult{}, errChannelsUnreachable
 	}
 	var missing map[accounts.ID]bool
 	if mode == AutomapUnmapped && len(existing) > 0 {
