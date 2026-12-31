@@ -392,12 +392,12 @@ A search ranks what it found by how each name matches the words typed, whichever
 
 ##### Each title once
 
-A search lists each movie or show once, however many sources found it: your addons' search catalogs, local folders, IPTV sources and the titles Polyfin keeps. A title of an IPTV source or a local folder shows beside an addon's copy unless it is the same item: its files play by its own identifier only. The search of `/Items?searchTerm=`, search hints and the search of Polyfin's own Stremio addon all list it so.
+Search results, search hints and the search in Polyfin's own Stremio addon group copies of the same movie or series. The same matching rules apply when Polyfin combines catalogs on a genre page or in a collection. Opening an individual library still shows that library's own titles.
 
-- **The same title:** two results are one title when they are the same item, share an IMDb identifier, or share a TMDB or TheTVDB identifier and are of the same kind.
-- **Kept apart:** results that share no identifier stay apart, even of the same name and year, such as one known by IMDb only and the other by TMDB only: each plays the versions of the stream addons that take its own identifiers, and two titles may share a name and a year.
-- **The copy listed:** the one of the source first in [the order of sources](addons.md#the-order-of-sources). The titles Polyfin keeps count as one more source, last. The title ranks as the copy whose name matches the search best.
-- **What plays:** the title listed is that copy's item, with its identifier. Opening or playing it asks every stream addon for versions as for any title, by its identifier or another the addon takes (see [Identifiers addons accept](addons.md#identifiers-addons-accept)), whichever catalog found it. The copies left out share one of its identifiers.
+- **Matching titles** share a provider identifier. If one catalog uses IMDb and another uses TMDB, a third result that gives both can link them even when it arrives last.
+- **Different works** stay separate when their type, known years or identifiers conflict. A matching name and year alone are insufficient. A movie and a series may have the same number on TMDB.
+- **Search order** follows the best name match among the copies. The item you open comes from the first source in [your source order](addons.md#the-order-of-sources). Stored titles come last.
+- **Playback** keeps that item's identifier and watch history. A matching catalog entry can supply the other [identifier a stream addon accepts](addons.md#identifiers-addons-accept). Local folders and IPTV sources keep their own items because their files play by their own identifiers.
 
 ##### Titles Polyfin keeps
 

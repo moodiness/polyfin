@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.186.0':
+          'La recherche, les catalogues regroupés et les listes intelligentes réunissent les fiches du même film ou de la même série. Quand un catalogue relie IMDb à TMDB, les versions associées aux deux identifiants sont accessibles sur la même fiche.',
         '0.185.0':
           'Le tri par date d’ajout reste fiable pendant le chargement du catalogue. Les lecteurs DLNA chargent les fiches par lots. Après la fusion des rangées, le dossier «\u202fÀ suivre\u202f» mémorisé par le lecteur ne répète plus les épisodes.',
         '0.184.0':

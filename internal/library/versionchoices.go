@@ -455,7 +455,7 @@ func (s *Service) ExplainVersions(ctx context.Context, user accounts.User, id ac
 	if embedded != nil {
 		explained.Sources = slices.Insert(explained.Sources, 0, *embedded)
 	}
-	s.askStreams(ctx, user, t, lookups.ask)
+	s.askStreams(ctx, user, t, lookups)
 	// The page must read again even if an addon finished since the
 	// snapshot. Its answer isn't in the list sent to the administrator.
 	explained.Pending = s.pendingOf(user.ID, t, serving, missing)

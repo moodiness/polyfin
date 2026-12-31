@@ -251,7 +251,7 @@ func (s *Service) streamRequests(ctx context.Context, v view, t target) []stream
 	if !movie && (t.season < 0 || t.episode <= 0) {
 		return requests
 	}
-	imdb, tmdb := ids["Imdb"], ids["Tmdb"]
+	imdb, tmdb := s.matchingStreamIDs(ctx, v, t, ids)
 	imdbSuffix, tmdbSuffix := "", ""
 	if !movie {
 		// Each identifier's numbering may differ from the addon's (see
@@ -434,11 +434,11 @@ func (s *Service) otherStreamKeys(ctx context.Context, v view, r, title record, 
 	}
 	switch r.Kind {
 	case KindMovie:
-		meta := *title.Meta
+		meta := title.Meta
 		if full, _, ok := s.describedMeta(ctx, v, title, false, inDatabase); ok {
-			meta = full
+			meta = &full
 		}
-		targets = append(targets, target{kind: KindMovie, metaType: meta.Type, id: meta.ID, ids: s.providerIDs(title.ID, meta)})
+		targets = append(targets, target{kind: KindMovie, metaType: meta.Type, id: meta.ID, year: metaYear(*meta), ids: s.movieIDs(title, meta)})
 	case KindEpisode:
 		if r.Video != nil {
 			targets = append(targets, episode(*r.Video))
@@ -451,6 +451,9 @@ func (s *Service) otherStreamKeys(ctx context.Context, v view, r, title record, 
 				}
 			}
 		}
+	}
+	if len(targets) > 1 {
+		ctx = s.copiesAhead(ctx, v, []record{title})
 	}
 	var keys []streamKey
 	for _, t := range targets {

@@ -952,7 +952,7 @@ func (s *Service) RemoteSearch(ctx context.Context, kind Kind, name string, limi
 			failures = append(failures, SearchFailure{Addon: src.addon.addon.Name(), Failure: cmp.Or(stremio.FailureOf(err), SearchFailed), Err: err})
 		}
 	}
-	titles := interleave(sources, lists)
+	titles := s.interleave(sources, lists)
 	var results []RemoteResult
 	var records []record
 	for _, title := range titles[:min(len(titles), limit)] {

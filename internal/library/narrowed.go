@@ -131,7 +131,7 @@ func (s *Service) narrowed(ctx context.Context, user accounts.User, matches func
 		items, records = append(items, item), append(records, r)
 	}
 	s.translate(ctx, v, items)
-	return page(s.overridden(items), start, total), pending, s.save(ctx, records)
+	return page(s.overridden(items), start, total), pending, s.save(ctx, withLinks(records, titles))
 }
 
 // merging is the outcome of a read of narrowed titles (see merged).
@@ -239,7 +239,7 @@ func (s *Service) mergedReady(ctx context.Context, v view, sources []source, sta
 		if !complete {
 			break
 		}
-		result := interleave(sources, shares)
+		result := s.mergedTitles(sources, shares)
 		if len(result) >= need || !anyMore || per >= limit {
 			total = len(result)
 			if anyMore {
@@ -249,7 +249,7 @@ func (s *Service) mergedReady(ctx context.Context, v view, sources []source, sta
 		}
 		per += need - len(result)
 	}
-	result := interleave(sources, lists)
+	result := s.mergedTitles(sources, lists)
 	return result[min(start, len(result)):min(need, len(result))], len(result) + 1, false
 }
 

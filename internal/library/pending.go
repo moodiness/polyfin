@@ -254,7 +254,8 @@ func (s *Service) AskAgain(ctx context.Context, user accounts.User, id accounts.
 // that waits for every version, such as PlaybackInfo, joins them. Each
 // addon done, answering or not, is told to whoever follows the title's
 // versions (see OnVersionsChanged).
-func (s *Service) askStreams(ctx context.Context, user accounts.User, t target, unknown []streamSource) {
+func (s *Service) askStreams(ctx context.Context, user accounts.User, t target, missing missingLists) {
+	unknown := missing.ask
 	if len(unknown) == 0 {
 		return
 	}
@@ -273,6 +274,12 @@ func (s *Service) askStreams(ctx context.Context, user accounts.User, t target, 
 		go func() {
 			defer s.versionsChanged(t.item)
 			defer a.done(entry.addon.ID, time.Now())
+			if done := missing.running[entry.key()]; done != nil {
+				// The lookup can finish between a play picking a file
+				// and this goroutine starting. A failure is an answer too.
+				<-done
+				return
+			}
 			// The request ending does not stop the addon being asked, the
 			// server stopping does (see detached).
 			detached, done := s.detached(ctx)

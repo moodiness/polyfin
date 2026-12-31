@@ -172,6 +172,8 @@ func (s *Service) IsSmartList(ctx context.Context, user accounts.User, id accoun
 type smartTitle struct {
 	item      Item
 	record    record
+	link      *record
+	stremio   bool
 	title     smartlists.Title
 	described bool
 	genre     string
@@ -277,6 +279,9 @@ func (s *Service) smartPage(ctx context.Context, v view, l smartList, start, cou
 			homeReleaseNote(&item, v.words, out)
 		}
 		items, records = append(items, item), append(records, r)
+		if t.link != nil {
+			records = append(records, *t.link)
+		}
 	}
 	return page(items, start, len(titles)), records, nil
 }
@@ -339,6 +344,19 @@ func (s *Service) smartMatches(ctx context.Context, v view, list smartlists.List
 	}
 	s.describeLater(ctx, v, list.Owner == nil, undescribed)
 	sortSmart(result.titles, list, v.user, today)
+	// Apply personal rules and sorting first, so a hidden or filtered
+	// copy cannot displace the one the viewer should see.
+	if len(result.titles) > 1 {
+		identities := make([]titleIdentity, len(result.titles))
+		for i, c := range result.titles {
+			if c.stremio {
+				identities[i] = identify(&c.item)
+			}
+		}
+		result.titles = compactTitles(result.titles, identities, func(first, other int) {
+			result.titles[first].link = &result.titles[other].record
+		})
+	}
 	result.matched = len(result.titles)
 	if list.MaxItems > 0 && len(result.titles) > list.MaxItems {
 		result.titles = result.titles[:list.MaxItems]
@@ -699,46 +717,19 @@ func (s *Service) smartReadLater(ctx context.Context, v view, src source) {
 // them; a local folder's titles have a local file. Movies and series only
 // are kept.
 func (s *Service) smartFacts(sources []source, lists [][]stremio.Meta, country string) []smartTitle {
-	// Merge positions first. Growing a slice of full titles copies every
-	// item's metadata repeatedly. Reserving one slot per input instead
-	// would count a film in several catalogs several times.
-	type position struct{ source, rank int }
-	var order []position
-	seen := map[string]bool{}
-	for rank := 0; ; rank++ {
-		added := false
-		for i, metas := range lists {
-			if rank >= len(metas) {
-				continue
-			}
-			added = true
-			meta := &metas[rank]
-			if meta.ID == "" || seen[meta.ID] {
-				continue
-			}
-			seen[meta.ID] = true
-			// Don't reserve full records for a catalog of other videos.
-			src := &sources[i]
-			kind, _ := catalogTitleKind(src.addon, src.catalog, cmp.Or(meta.Type, src.catalog.Type))
-			if kind == KindMovie || kind == KindSeries {
-				order = append(order, position{i, rank})
-			}
-		}
-		if !added {
-			break
-		}
-	}
+	order := s.catalogPositions(sources, lists, true)
 	titles := make([]smartTitle, 0, len(order))
 	items := make([]Item, 0, len(order))
 	for _, p := range order {
 		src := &sources[p.source]
-		item, r, err := s.titleItem(src.addon, src.catalog, lists[p.source][p.rank], accounts.ID{}, country)
+		l := listed{meta: lists[p.source][p.rank], src: *src, link: p.link}
+		item, r, err := l.title(s, accounts.ID{}, country)
 		if err != nil {
 			continue
 		}
 		r.Parent = nil
 		items = append(items, item)
-		titles = append(titles, smartTitle{record: r, genre: src.genre,
+		titles = append(titles, smartTitle{record: r, genre: src.genre, stremio: src.addon.addon.Stremio(),
 			title: smartlists.Title{Rank: p.rank + 1, RatingCountry: country, LocalFile: src.addon.addon.Local()}})
 	}
 	items = s.overridden(items)

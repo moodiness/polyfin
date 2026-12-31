@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.186.0':
+          'La búsqueda, los catálogos combinados y las listas inteligentes agrupan las fichas de una misma película o serie. Cuando un catálogo vincula IMDb y TMDB, puedes ver las versiones de ambos identificadores en la misma ficha.',
         '0.185.0':
           'El orden por fecha de incorporación se mantiene al cargar el catálogo. Los reproductores DLNA cargan las fichas por lotes. Al combinar las filas, la carpeta guardada «A continuación» ya no repite los episodios.',
         '0.184.0':

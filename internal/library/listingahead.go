@@ -122,6 +122,7 @@ func (s *Service) descriptionsAhead(ctx context.Context, user accounts.User, ids
 			records = append(records, r)
 		}
 	}
+	ahead = s.copiesAhead(ahead, v, records)
 	return s.metasAhead(ahead, describedAhead(v, records)), true
 }
 

@@ -333,7 +333,7 @@ func (s *Service) target(ctx context.Context, user accounts.User, id accounts.ID
 			meta = &full
 		}
 		t := target{item: id, kind: r.Kind, metaType: meta.Type, id: meta.ID, runtime: parseRuntime(string(meta.Runtime)), name: meta.Name,
-			ids: s.providerIDs(r.ID, *meta)}
+			ids: s.movieIDs(r, meta)}
 		if r.Kind == KindMovie {
 			t.year = metaYear(*meta)
 		}
@@ -461,6 +461,9 @@ const (
 type missingLists struct {
 	ask    []streamSource
 	failed bool
+	// A play left these requests in flight. Its menu follows the
+	// original answers, including failures, without starting new reads.
+	running map[streamKey]<-chan struct{}
 }
 
 // versionsOf lists an item's versions. A movie waiting for its
@@ -548,7 +551,7 @@ func (s *Service) resolvedVersions(ctx context.Context, user accounts.User, t ta
 	versions, missing := s.listVersions(ctx, t, serving, mode, s.settings().TorrentsAllowed(user))
 	if mode == askLater || mode == staleNow {
 		t.pick = nil
-		s.askStreams(ctx, user, t, missing.ask)
+		s.askStreams(ctx, user, t, missing)
 	}
 	if len(missing.ask) > 0 {
 		return versions, VersionsPending, nil
@@ -586,7 +589,11 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 		fresh   bool
 	}
 	answers := make(chan answer, len(serving))
-	asked := map[int]bool{}
+	asked := map[int]chan struct{}{}
+	var canceled <-chan struct{}
+	if mode == staleNow {
+		canceled = ctx.Done()
+	}
 	// Polyfin's own sources are read as opening the title when a user
 	// opens or plays it: an IPTV source then asks in the background the
 	// details its copies of the title need (see iptv.Opening).
@@ -634,12 +641,24 @@ func (s *Service) gatherStreams(ctx context.Context, t target, serving []streamS
 			lists[i] = l.items
 			missing.ask = append(missing.ask, entry)
 		case mode == waitAll || mode == staleNow:
-			asked[i] = true
+			var done chan struct{}
+			if mode == staleNow {
+				done = make(chan struct{})
+			}
+			asked[i] = done
 			go func() {
 				// A failure, or an answer of notices alone, is logged where
 				// the addon is asked, once (see askStreamsOf).
 				asking := ctx
-				if own(entry.addon) {
+				if done != nil {
+					// Playback can return before the menu takes over. The
+					// client may disconnect while the server still needs
+					// this reply for the open title.
+					defer close(done)
+					var release context.CancelFunc
+					asking, release = s.detached(ctx)
+					defer release()
+				} else if own(entry.addon) {
 					asking = ownCtx
 				}
 				streams, err := s.streams(asking, entry.installed, entry.contentType, entry.id)
@@ -710,6 +729,8 @@ waiting:
 			case playable(a.streams):
 				grace = time.NewTimer(s.playGrace)
 			}
+		case <-canceled:
+			break waiting
 		case <-late:
 			s.logger.Debug("A play goes on without the addons that did not answer yet", "addons", len(asked), "grace", s.playGrace)
 			break waiting
@@ -720,8 +741,12 @@ waiting:
 	}
 	// Keep the other answers for the next play and tell the title's
 	// page as they arrive (see askStreams).
-	for i := range asked {
-		missing.ask = append(missing.ask, serving[i])
+	if len(asked) > 0 {
+		missing.running = make(map[streamKey]<-chan struct{}, len(asked))
+		for i, done := range asked {
+			missing.ask = append(missing.ask, serving[i])
+			missing.running[serving[i].key()] = done
+		}
 	}
 	return lists, missing
 }

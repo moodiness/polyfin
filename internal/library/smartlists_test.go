@@ -474,3 +474,35 @@ func TestDescriptionsReadLaterStartInTheOrderAsked(t *testing.T) {
 		close(ends[key])
 	}
 }
+
+func TestSmartListsGroupCopiesAfterFilteringBeforeTheLimit(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.service.smartWait = time.Minute
+	a := cinemaAddon()
+	a.catalogs["movie/popular"] = []stremio.Meta{
+		{ID: "tt123", Name: "Ridge", Type: "movie", Year: "2003"},
+		{ID: "tmdb:123", ImdbID: "tt123", Name: "Ridge", Type: "movie", Year: "2003"},
+		{ID: "tt124", Name: "Peak", Type: "movie", Year: "2003"},
+	}
+	a.catalogs["series/shows"] = []stremio.Meta{{ID: "tmdb:123", Name: "Ridge Series", Type: "series", Year: "2003"}}
+	e.install(addons.Shared(), a)
+	e.install(addons.Shared(), streamsOnly("links", "tmdb:", "Second", "movie/tmdb:123"))
+	id := e.addonID("cinema")
+	list := e.makeList(nil, "Movies", id, []string{"movie/popular"}, group(smartlists.MatchAll), smartlists.SortCatalog, 2)
+	kept := e.listing(e.member, list)
+	if !slices.Equal(names(kept.Items), []string{"Ridge", "Peak"}) || kept.Items[0].StremioID != "tt123" {
+		t.Fatalf("movies %v", names(kept.Items))
+	}
+	if versions, err := e.service.Versions(t.Context(), e.member, kept.Items[0].ID); err != nil || !slices.Equal(versionNames(versions), []string{"Second"}) {
+		t.Fatalf("versions %v, %v", versionNames(versions), err)
+	}
+	if err := e.service.userData.Hide(t.Context(), e.member.ID, kept.Items[0].ID, e.service.now()); err != nil {
+		t.Fatal(err)
+	}
+	both := e.makeList(nil, "Both", id, []string{"movie/popular", "series/shows"}, group(smartlists.MatchAll), smartlists.SortName, 0)
+	page := e.listing(e.member, both)
+	if !slices.Equal(names(page.Items), []string{"Peak", "Ridge", "Ridge Series"}) || page.Items[1].StremioID != "tmdb:123" {
+		t.Fatalf("visible titles %v", names(page.Items))
+	}
+}
