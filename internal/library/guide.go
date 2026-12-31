@@ -449,9 +449,13 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 				g.ID, failed, code, next)
 			return nil, err
 		}
-		// The programmes an archive keeps are copied without their folded
-		// titles: searches fold them before reading (see foldGuideTitles).
-		s.guideWrites.Add(1)
+		// Complete legacy search keys before copying any into a new
+		// generation. Downloads already supply them for every programme.
+		if g.Generation != 0 && len(archives) > 0 {
+			if err := s.foldGuideTitles(ctx); err != nil {
+				return nil, err
+			}
+		}
 		var updated, copied bool
 		err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 			kept, err := keepArchived(ctx, tx, g, generation, at, archives)
@@ -484,9 +488,8 @@ func (s *Service) fetchGuide(ctx context.Context, c addons.LiveCatalog, g addons
 			s.guideSpans.Put(g.ID, guideSpan{generation: generation, longest: download.longest, stored: stored, changes: s.addons.Changes()})
 		}
 		s.analyzeGuides(ctx)
-		// The programmes an archive kept are copied without their folded
-		// titles, and those stored before Polyfin kept them may remain:
-		// they are folded now, as a download writes, not at each check.
+		// A first download without an archive can still leave legacy
+		// listings in other guides.
 		return true, s.foldGuideTitles(ctx)
 	})
 	return stored == true, err
@@ -608,7 +611,7 @@ func (s *Service) downloadGuide(ctx context.Context, c addons.LiveCatalog, g add
 					}
 					programmeChannels[p.Channel] = true
 				}
-				folded := iptv.Fold(clipBytes(p.Title, maxFoldedTitle))
+				folded := foldedGuideTitle(p.Title)
 				size := programmeMemory(p, folded)
 				if err := queued.Acquire(ctx, size); err != nil {
 					return err

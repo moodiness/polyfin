@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.184.0':
+          'O guia de TV é atualizado mais rápido nos canais com Replay. As páginas já carregadas continuam disponíveis durante a rolagem e o total de títulos fica correto mesmo quando a última página está cheia.',
         '0.183.0':
           'O Polyfin mantém o guia de TV e volta a buscar as listas de canais indisponíveis. A contagem de episódios por temporada e o registro do progresso estão mais rápidos. Agora você pode usar um servidor externo com PostgreSQL 19.',
         '0.182.0':

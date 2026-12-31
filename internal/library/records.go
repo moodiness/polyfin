@@ -646,14 +646,25 @@ func (s *Service) upsertColumns(ctx context.Context, ids []accounts.ID, keys, ki
 // forgetArrivals), lets the next one take it. Titles of other videos
 // follow the catalog that listed them last, which shapes them (see
 // misplaced).
-var savedData = `CASE WHEN ` + recordOwner("items.data") + ` = ` + serverOwner + ` AND ` + recordOwner("excluded.data") + ` <> ` + serverOwner + `
-	THEN items.data
-	WHEN ` + recordOwner("items.data") + ` <> ` + recordOwner("excluded.data") + `
-	THEN ` + keptData + `
-	WHEN ` + listedElsewhere + `
-	THEN items.data || (excluded.data - '{kind,addon,catalogType,catalogId,meta,confined}'::text[]
-		- CASE WHEN items.data ? 'parent' THEN 'parent' ELSE '' END)
-	ELSE ` + keptData + ` END`
+//
+// An unchanged record needs no merge. When the addon stays the same,
+// its owner cannot change either. Skip decoding the UUIDs and looking
+// them up, but still check whether two catalogs list the title.
+var savedData = `CASE WHEN items.data = excluded.data THEN items.data
+	ELSE coalesce(` + differentOwnersData + `,
+		CASE WHEN ` + listedElsewhere + `
+		THEN items.data || (excluded.data - '{kind,addon,catalogType,catalogId,meta,confined}'::text[]
+			- CASE WHEN items.data ? 'parent' THEN 'parent' ELSE '' END)
+		ELSE ` + keptData + ` END)
+	END`
+
+// differentOwnersData chooses a record only when both owners are known
+// and differ. OFFSET 0 keeps PostgreSQL from repeating either lookup
+// when it compares the owners and then checks for a shared addon.
+var differentOwnersData = `(SELECT CASE WHEN stored = ` + serverOwner + ` THEN items.data ELSE ` + keptData + ` END
+	FROM (SELECT ` + recordOwner("items.data") + ` AS stored, ` + recordOwner("excluded.data") + ` AS incoming
+		WHERE items.data->'addon' IS DISTINCT FROM excluded.data->'addon' OFFSET 0) owners
+	WHERE stored <> incoming)`
 
 // serverOwner is what recordOwner tells of one of the server's addons.
 const serverOwner = `'00000000-0000-0000-0000-000000000000'`

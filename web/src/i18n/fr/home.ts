@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.184.0':
+          'Le guide TV se met à jour plus vite pour les chaînes avec replay. Les pages déjà chargées restent disponibles pendant le défilement et le total est correct même si la dernière page est pleine.',
         '0.183.0':
           'Polyfin conserve le guide TV et réessaie de récupérer les chaînes indisponibles. Le comptage des épisodes par saison et le suivi de lecture sont plus rapides. PostgreSQL 19 est pris en charge sur un serveur externe.',
         '0.182.0':

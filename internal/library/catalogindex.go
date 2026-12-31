@@ -184,8 +184,10 @@ func (s *Service) indexedWindow(ctx context.Context, src source, index *catalogI
 			position++
 		}
 	}
+	// A full page usually leaves open the possibility of another.
+	// Once the end is known, never advertise a title past it.
 	tail := shown[len(shown)-1]
-	if total = tail.before + tail.listed(); total >= end {
+	if total = tail.before + tail.listed(); total >= end && (!index.ended || total < index.listed) {
 		total++
 	}
 	return metas, total, true, false, nil
@@ -263,8 +265,18 @@ func (s *Service) keepIndex(src source, limit int, index *catalogIndex, end *pag
 	if end != nil && !holds(end.skip, end.length, end.print) {
 		return
 	}
+	// The next-page prefetch can finish after a scroll or readThrough
+	// has indexed the rest. Compare and publish under the same lock.
 	index.version = version
-	s.catalogIndexes.Put(indexKeyOf(src, limit), index)
+	s.catalogIndexes.Update(indexKeyOf(src, limit), func(kept *catalogIndex, ok bool) (*catalogIndex, bool) {
+		if !ok {
+			return index, true
+		}
+		if kept.version != version {
+			return index, kept.version < version
+		}
+		return index, index.ended || !kept.ended && index.listed >= kept.listed
+	})
 }
 
 // readThrough reads, in the background, the rest of the catalog of a

@@ -106,10 +106,9 @@ type Service struct {
 	// (see noDescription).
 	absent *cache.Cache[metaKey, metaAbsence]
 	flight singleflight.Group
-	// guideWrites counts the guide downloads that began storing their
-	// programmes, and guidesFolded is guideWrites + 1 as it was when every
-	// title was found folded since, 0 before (see foldGuideTitles).
-	guideWrites, guidesFolded atomic.Uint64
+	// guidesFolded records a completed backfill of legacy programme
+	// titles for search (see foldGuideTitles).
+	guidesFolded atomic.Bool
 	// guideMaps keeps the catalogs' guide mappings, until
 	// guideMapChanges, which counts the writes of mappings, moves.
 	guideMaps       guideMaps

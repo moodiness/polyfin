@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.184.0':
+          'TV guides refresh faster on channels with Replay. Scrolling keeps pages already loaded, and a full last page shows the correct number of titles.',
         '0.183.0':
           'Live TV retries missing channel lists and keeps your guide. Season counts and playback updates are faster. You can now use an external PostgreSQL 19 server.',
         '0.182.0':
