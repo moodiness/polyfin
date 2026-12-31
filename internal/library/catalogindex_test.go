@@ -193,3 +193,59 @@ func (e env) addon(t *testing.T) addons.Addon {
 	}
 	return list[0]
 }
+
+// A read of the next page can finish after the background read reached
+// the end. Publishing that prefix last must not discard the rest.
+func TestALatePageKeepsTheLongerCatalogIndex(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	addon := pagedAddon(60, 20)
+	e.install(addons.Shared(), addon)
+	src := source{addon: installed{addon: e.addon(t), shared: true}, catalog: addon.manifest.Catalogs[0]}
+	const limit = accounts.DefaultCatalogLimit
+	e.children(e.member, "Top", 0, 20)
+	first := e.service.indexOf(src, limit)
+	if first == nil || first.listed != 20 || first.ended {
+		t.Fatalf("first page: %+v", first)
+	}
+	late := *first
+	e.children(e.member, "Top", 0, 40)
+	e.service.keepIndex(src, limit, &late, nil)
+	if index := e.service.indexOf(src, limit); index == nil || index.listed != 40 {
+		t.Errorf("late first page replaced the first two pages: %+v", index)
+	}
+	e.children(e.member, "Top", 0, 61)
+	if index := e.service.indexOf(src, limit); index == nil || !index.ended || index.listed != 60 {
+		t.Fatalf("complete index: %+v", index)
+	}
+	late = *first
+	e.service.keepIndex(src, limit, &late, nil)
+	if index := e.service.indexOf(src, limit); index == nil || !index.ended || index.listed != 60 {
+		t.Errorf("late first page replaced the complete index: %+v", index)
+	}
+	// A genuine change must still allow a shorter index.
+	e.service.catalogVersions.changed(indexKeyOf(src, limit).catalog)
+	late = *first
+	e.service.keepIndex(src, limit, &late, nil)
+	if index := e.service.indexOf(src, limit); index == nil || index.listed != 20 || index.ended {
+		t.Errorf("new catalog version: %+v", index)
+	}
+}
+
+func TestAFullLastPageEndsAnIndexedCatalog(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	addon := pagedAddon(60, 20)
+	e.install(addons.Shared(), addon)
+	if page := e.children(e.member, "Top", 0, 61); page.More || page.Total != 60 {
+		t.Fatalf("whole catalog: %d titles, more=%t", page.Total, page.More)
+	}
+	asked := len(addon.catalogRequests())
+	page := e.children(e.member, "Top", 40, 20)
+	if page.More || page.Partial || page.Total != 60 || len(page.Items) != 20 {
+		t.Errorf("last page: %d titles of %d, more=%t, partial=%t", len(page.Items), page.Total, page.More, page.Partial)
+	}
+	if got := len(addon.catalogRequests()) - asked; got != 0 {
+		t.Errorf("reading the last page made %d extra requests", got)
+	}
+}

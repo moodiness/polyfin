@@ -70,14 +70,27 @@ func keepArchived(ctx context.Context, tx pgx.Tx, g addons.Guide, generation int
 	for id, reach := range archives {
 		ids, since = append(ids, id), append(since, at.Add(-reach))
 	}
+	// Just after COPY, PostgreSQL can estimate one row for the new
+	// generation and rescan the entire download for every old programme.
+	// Collect the occupied times once per archived channel. Half-open
+	// ranges leave adjacent shows alone. OFFSET 0 keeps the old listings
+	// on the same per-channel index lookup, even for a long channel list.
 	tag, err := tx.Exec(ctx, `INSERT INTO live_guide_programmes (guide_id, generation, xmltv_id, starts_at, ends_at, title, subtitle,
-			description, categories, season, episode, icon, is_new, previously_shown)
+			description, categories, season, episode, icon, is_new, previously_shown, search)
 		SELECT p.guide_id, $2, p.xmltv_id, p.starts_at, p.ends_at, p.title, p.subtitle, p.description, p.categories, p.season, p.episode, p.icon,
-			p.is_new, p.previously_shown
+			p.is_new, p.previously_shown, p.search
 		FROM unnest($4::text[], $5::timestamptz[]) AS a (xmltv_id, since)
-		JOIN live_guide_programmes p ON p.guide_id = $1 AND p.generation = $3 AND p.xmltv_id = a.xmltv_id
-		WHERE p.ends_at <= $6 AND p.ends_at > a.since AND NOT EXISTS (SELECT 1 FROM live_guide_programmes n
-			WHERE n.guide_id = $1 AND n.generation = $2 AND n.xmltv_id = p.xmltv_id AND n.starts_at < p.ends_at AND n.ends_at > p.starts_at)`,
+		CROSS JOIN LATERAL (
+			SELECT coalesce(range_agg(tstzrange(starts_at, ends_at)), '{}'::tstzmultirange) AS occupied
+			FROM live_guide_programmes
+			WHERE guide_id = $1 AND generation = $2 AND xmltv_id = a.xmltv_id AND starts_at < $6
+		) downloaded
+		CROSS JOIN LATERAL (
+			SELECT * FROM live_guide_programmes
+			WHERE guide_id = $1 AND generation = $3 AND xmltv_id = a.xmltv_id
+				AND starts_at < $6 AND ends_at <= $6 AND ends_at > a.since OFFSET 0
+		) p
+		WHERE NOT (downloaded.occupied && tstzrange(p.starts_at, p.ends_at))`,
 		g.ID, generation, g.Generation, ids, since, at)
 	return int(tag.RowsAffected()), err
 }

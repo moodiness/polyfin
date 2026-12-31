@@ -585,3 +585,37 @@ func TestATitleKeepsTheCatalogThatListedItFirst(t *testing.T) {
 		t.Errorf("once Top no longer lists it: %s %v", catalog, parent)
 	}
 }
+
+// An addon can update its own preview. Once a shared addon supplies the
+// title, a personal one cannot overwrite it, even with the same catalog ID.
+func TestRepeatedCatalogSavesRespectTheAddonOwner(t *testing.T) {
+	t.Parallel()
+	e := newReachEnv(t)
+	ctx := t.Context()
+	key := titleKey(KindMovie, "tt42")
+	id := itemID(key)
+	save := func(addon accounts.ID, name string) {
+		t.Helper()
+		r := record{Key: key, ID: id, Kind: KindMovie, Addon: &addon, CatalogID: "top", CatalogType: "movie",
+			Meta: &stremio.Meta{ID: "tt42", Type: "movie", Name: name}}
+		if err := e.service.save(ctx, []record{r}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(addon accounts.ID, name string) {
+		t.Helper()
+		got, err := e.service.load(ctx, id)
+		if err != nil || deref(got.Addon) != addon || got.Meta == nil || got.Meta.Name != name {
+			t.Fatalf("want %q from %v, got %+v: %v", name, addon, got, err)
+		}
+	}
+	save(e.mine.ID, "Personal")
+	save(e.mine.ID, "Personal edit")
+	check(e.mine.ID, "Personal edit")
+	save(e.publicID.ID, "Shared")
+	check(e.publicID.ID, "Shared")
+	save(e.mine.ID, "Private edit")
+	check(e.publicID.ID, "Shared")
+	save(e.publicID.ID, "Shared edit")
+	check(e.publicID.ID, "Shared edit")
+}

@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.184.0':
+          'Der TV-Guide wird für Sender mit Replay schneller aktualisiert. Beim Scrollen bleiben bereits geladene Seiten verfügbar. Auch bei einer vollen letzten Seite stimmt die Gesamtzahl der Titel.',
         '0.183.0':
           'Live-TV ruft fehlende Senderlisten automatisch erneut ab und behält das Fernsehprogramm. Episoden pro Staffel werden schneller gezählt und der Wiedergabefortschritt schneller gespeichert. Externe Server mit PostgreSQL 19 werden unterstützt.',
         '0.182.0':

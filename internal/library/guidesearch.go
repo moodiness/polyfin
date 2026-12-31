@@ -29,10 +29,8 @@ import (
 // and reads the whole guide. It finds the programmes alone, then their
 // channels (see searchedProgrammes). The column is folded by Polyfin, not
 // by PostgreSQL, whose lower case and accents differ from Go's: the
-// programmes stored without it, before Polyfin kept it, and those an
-// archive keeps, which are copied without, are folded by foldGuideTitles
-// after each guide's download and before any search reads them, never at
-// an idle guide check, which sends its checks only. The search's own test
+// programmes stored before Polyfin kept it are folded by foldGuideTitles
+// before any search reads them or an archive copies them. The search's own test
 // still decides which programmes are kept, as for the Native EPG's
 // programmes and those of the channels Polyfin airs.
 
@@ -328,20 +326,25 @@ func (s *Service) keepBareGuides(stored uint64, guides []accounts.ID) {
 	}
 }
 
+func foldedGuideTitle(title string) string {
+	return iptv.Fold(clipBytes(title, maxFoldedTitle))
+}
+
 // foldTitlesBatch bounds the titles each step of foldGuideTitles folds.
 const foldTitlesBatch = 5000
 
 // foldGuideTitles writes the folded title of the guides' programmes that
 // have none yet (see above), a batch of titles at a time; with none, it
-// reads only the index of those (live_guide_programmes_unfolded). Once it
-// found none, it reads nothing until a guide download stores programmes
-// again (see guideWrites).
+// reads only the index of those (live_guide_programmes_unfolded). Both
+// downloads and Replay store the search key, so one complete pass suffices.
 func (s *Service) foldGuideTitles(ctx context.Context) error {
-	if s.guidesFolded.Load() == s.guideWrites.Load()+1 {
+	if s.guidesFolded.Load() {
 		return nil
 	}
 	_, err, _ := s.flight.Do("fold guide titles", func() (any, error) {
-		writes := s.guideWrites.Load()
+		if s.guidesFolded.Load() {
+			return nil, nil
+		}
 		for {
 			rows, err := s.db.Query(ctx, `SELECT DISTINCT title FROM live_guide_programmes WHERE search IS NULL LIMIT $1`, foldTitlesBatch)
 			if err != nil {
@@ -352,12 +355,12 @@ func (s *Service) foldGuideTitles(ctx context.Context) error {
 				return nil, err
 			}
 			if len(titles) == 0 {
-				s.guidesFolded.Store(writes + 1)
+				s.guidesFolded.Store(true)
 				return nil, nil
 			}
 			folded := make([]string, len(titles))
 			for i, title := range titles {
-				folded[i] = iptv.Fold(title)
+				folded[i] = foldedGuideTitle(title)
 			}
 			if _, err := s.db.Exec(ctx, `UPDATE live_guide_programmes p SET search = f.search
 				FROM unnest($1::text[], $2::text[]) AS f (title, search) WHERE p.search IS NULL AND p.title = f.title`, titles, folded); err != nil {

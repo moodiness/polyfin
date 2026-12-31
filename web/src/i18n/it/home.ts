@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.184.0':
+          'La guida TV si aggiorna più velocemente per i canali con Replay. Durante lo scorrimento le pagine già caricate restano disponibili e il totale dei titoli è corretto anche quando l’ultima pagina è piena.',
         '0.183.0':
           'Polyfin conserva la guida TV e riprova a scaricare gli elenchi dei canali mancanti. Il conteggio degli episodi per stagione e il salvataggio dei progressi sono più rapidi. Ora è possibile usare un server PostgreSQL 19 esterno.',
         '0.182.0':
