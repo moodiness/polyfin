@@ -221,6 +221,15 @@ func download(ctx context.Context, client requester, address string, confined bo
 	}
 }
 
+// downloadStatus keeps the provider's HTTP status without retaining the
+// request URL, response body or headers. Callers still see ErrUnreachable.
+type downloadStatus int
+
+func (s downloadStatus) Error() string {
+	return fmt.Sprintf("%v: HTTP %d", stremio.ErrUnreachable, int(s))
+}
+func (s downloadStatus) Unwrap() error { return stremio.ErrUnreachable }
+
 func downloadOnce(ctx context.Context, client requester, address string, confined bool, limit int64, read func(io.Reader) error) error {
 	if err := client.pacer.Wait(ctx, address); err != nil {
 		return err
@@ -238,7 +247,7 @@ func downloadOnce(ctx context.Context, client requester, address string, confine
 		return limited
 	}
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("%w: HTTP %d", stremio.ErrUnreachable, response.StatusCode)
+		return downloadStatus(response.StatusCode)
 	}
 	stall := time.AfterFunc(listStall, cancel)
 	defer stall.Stop()

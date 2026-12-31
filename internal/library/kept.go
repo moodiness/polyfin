@@ -596,14 +596,20 @@ func (s *Service) fetchPage(ctx context.Context, src source, key pageKey) ([]str
 	}
 	s.checkMetas(metas, src.catalog.Type, true)
 	kept := fetched[[]stremio.Meta]{metas, asked}
-	// The catalog's version changes once the page is kept, so that a read
-	// of the version after the pages finds the page it counts (see
-	// keepIndex).
 	changed := false
 	if key.kept() {
+		// Record the dates before a page can be read from either cache.
+		// Otherwise a sorted listing can keep the order by release date
+		// even after the response starts reporting the dates first seen.
+		if err := s.recordArrivals(ctx, src, key.skip, metas, asked); err != nil {
+			s.logger.Debug("The titles new in a catalog could not be noted", "catalog", src.catalog.ID, "error", err)
+		}
 		before, ok := s.pages.Get(key)
 		changed = !ok || !reflect.DeepEqual(before.value, metas)
 	}
+	// The catalog's version changes once the page is kept, so that a read
+	// of the version after the pages finds the page it counts (see
+	// keepIndex).
 	s.pagesOf(key).Put(key, kept)
 	s.failedPages.Delete(key)
 	if changed {
@@ -617,9 +623,6 @@ func (s *Service) fetchPage(ctx context.Context, src source, key pageKey) ([]str
 	if key.kept() {
 		if err := s.storePage(ctx, src, key, kept); err != nil {
 			s.logger.Debug("A catalog page could not be kept", "catalog", src.catalog.ID, "error", err)
-		}
-		if err := s.recordArrivals(ctx, src, key.skip, metas, asked); err != nil {
-			s.logger.Debug("The titles new in a catalog could not be noted", "catalog", src.catalog.ID, "error", err)
 		}
 	}
 	return metas, nil

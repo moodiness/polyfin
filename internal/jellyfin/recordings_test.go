@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -691,6 +692,9 @@ func TestProgrammeIsRecordedAndPlays(t *testing.T) {
 	if recording.Status != "InProgress" || recording.TimerId == "" || recording.Type != "Video" || recording.Name != "Show" {
 		t.Fatalf("a recording under way: %+v", recording)
 	}
+	if status, _ := s.call(http.MethodGet, "/Items/"+recording.Id+"/Download", app("tv", token), nil); status != http.StatusBadRequest {
+		t.Errorf("download before the recording is finished: %d", status)
+	}
 	var timers struct{ Items []TimerInfoDto }
 	if s.get(t, "/LiveTv/Timers?isActive=true", token, &timers); len(timers.Items) != 1 || timers.Items[0].Status != "InProgress" {
 		t.Errorf("the active timer: %+v", timers.Items)
@@ -783,8 +787,20 @@ func TestProgrammeIsRecordedAndPlays(t *testing.T) {
 	// Its file is served as Jellyfin serves an item's, under the download
 	// permissions, and saved under its name.
 	status, whole := s.call(http.MethodGet, "/Items/"+recording.Id+"/File", app("tv", token), nil)
-	if status != http.StatusOK || len(whole) != len(file) {
+	if status != http.StatusOK || !bytes.Equal(whole, file) {
 		t.Errorf("the recording's file: %d, %d bytes", status, len(whole))
+	}
+	// A player seeking in the finished recording gets exactly the
+	// requested bytes. The same range must respect download permissions.
+	fileURL := s.url + "/Items/" + recording.Id + "/File"
+	headers := map[string]string{"Authorization": app("tv", token), "Range": "bytes=17-48"}
+	if len(file) < 49 {
+		t.Fatalf("short recording: %d bytes", len(file))
+	}
+	response, part := fetch(t, fileURL, headers)
+	if response.StatusCode != http.StatusPartialContent || response.Header.Get("Content-Range") != fmt.Sprintf("bytes 17-48/%d", len(file)) ||
+		!bytes.Equal(part, file[17:49]) {
+		t.Errorf("recording range: %d %q, %d bytes", response.StatusCode, response.Header.Get("Content-Range"), len(part))
 	}
 	request, _ := http.NewRequest(http.MethodGet, s.url+"/Items/"+recording.Id+"/Download", nil)
 	request.Header.Set("Authorization", app("tv", token))
@@ -795,6 +811,9 @@ func TestProgrammeIsRecordedAndPlays(t *testing.T) {
 		response.Body.Close()
 	}
 	s.permit(t, user, true, true, false)
+	if response, part := fetch(t, fileURL, headers); response.StatusCode != http.StatusForbidden || bytes.Equal(part, file[17:49]) {
+		t.Errorf("recording range without download permission: %d, %d bytes", response.StatusCode, len(part))
+	}
 	if status, _ := s.call(http.MethodGet, "/Items/"+recording.Id+"/File", app("tv", token), nil); status != http.StatusForbidden {
 		t.Errorf("the recording's file while the user may not download: %d", status)
 	}

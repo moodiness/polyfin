@@ -1,9 +1,13 @@
 package iptv
 
 import (
+	"context"
+	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -11,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -304,7 +309,10 @@ func TestSourcesRequestTheirStreamsWithAUserAgent(t *testing.T) {
 func TestListsAreRefreshedOnSchedule(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	var log strings.Builder
+	e.service.logger = slog.New(slog.NewTextHandler(&log, nil))
 	list := newPlaylistServer(t, "#EXTM3U\n#EXTINF:-1,Zeb One\nhttps://live.example/1.ts\n")
+	list.url += "?token=private-value"
 	addon, err := e.service.Add(t.Context(), addons.Shared(), NewSource{Name: "TV", Account: Account{Kind: addons.KindM3U, URL: list.url}}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -338,6 +346,9 @@ func TestListsAreRefreshedOnSchedule(t *testing.T) {
 	if err := e.service.RefreshDue(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
+	if line := log.String(); !strings.Contains(line, "http_status=403") || strings.Contains(line, "private-value") {
+		t.Errorf("refresh warning: %q", line)
+	}
 	source, _ = e.service.Source(t.Context(), addons.Shared(), addon.ID)
 	if channels, _ := e.service.Channels(t.Context(), addon.ID); source.Error != errorUnreachable || source.Channels != 1 || len(channels) != 1 ||
 		list.downloads.Load() != 3 {
@@ -356,6 +367,30 @@ func TestListsAreRefreshedOnSchedule(t *testing.T) {
 	}
 	if err := e.service.RefreshDue(t.Context(), true); err != nil || list.downloads.Load() != 4 {
 		t.Errorf("a turned-off source: %v, %d downloads", err, list.downloads.Load())
+	}
+}
+
+func TestListFailureDetailsStayAnonymous(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		err  error
+		want slog.Attr
+	}{
+		{downloadStatus(http.StatusBadGateway), slog.Int("http_status", 502)},
+		{&RateLimitError{Status: http.StatusTooManyRequests}, slog.Int("http_status", 429)},
+		{ErrLoginRefused, slog.String("cause", "login_refused")},
+		{context.DeadlineExceeded, slog.String("cause", "timeout")},
+		{syscall.ECONNREFUSED, slog.String("cause", "connection_refused")},
+		{&net.DNSError{Name: "private.example"}, slog.String("cause", "dns")},
+		{&tls.CertificateVerificationError{Err: errors.New("private.example")}, slog.String("cause", "certificate")},
+		{errors.New("https://private.example/?key=value"), slog.Attr{}},
+	} {
+		if got := listFailureDetail(fmt.Errorf("private account: %w", tc.err)); !got.Equal(tc.want) {
+			t.Errorf("%T: got %v, want %v", tc.err, got, tc.want)
+		}
+	}
+	if !errors.Is(downloadStatus(502), stremio.ErrUnreachable) {
+		t.Error("changed the error returned to clients")
 	}
 }
 

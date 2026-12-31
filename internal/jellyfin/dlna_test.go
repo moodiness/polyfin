@@ -28,6 +28,7 @@ import (
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/dlna"
 	"github.com/moodiness/polyfin/internal/forwarded"
+	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
@@ -419,6 +420,55 @@ func TestDLNAPlaysMarkPlayedOnlyWhenTurnedOn(t *testing.T) {
 	eventually(t, "the movie played once the whole file is read", played)
 }
 
+// A device may keep the Next Up folder's ID after the viewer combines
+// the rows. Browsing that ID must not offer the same episodes twice.
+func TestDLNADeviceWithACachedNextUpFolder(t *testing.T) {
+	t.Parallel()
+	x := newIPTVShows(t, 2, 1, 3)
+	now := time.Now()
+	x.started(t, "Show 00", "S1E1", now.Add(-time.Hour))
+	x.played(t, "Show 01", "S1E1", now)
+	x.setting(t, func(settings *accounts.Settings) { settings.DLNANewDevicesUser = &x.member.ID })
+	d := shareOverDLNA(t, x.testServer)
+	browse := func(id string) []string {
+		t.Helper()
+		result := d.browse(t, id, "BrowseDirectChildren", 0, 10)
+		if result.status != http.StatusOK {
+			t.Fatalf("browse %s: %d", id, result.status)
+		}
+		folders, items := parseDIDL(t, result.didl)
+		var got []string
+		for _, folder := range folders {
+			got = append(got, folder.ID)
+		}
+		for _, item := range items {
+			if len(item.Res) != 1 {
+				t.Fatalf("episode %s has %d resources", item.Title, len(item.Res))
+			}
+			name, _, _ := strings.Cut(item.Title, " · ")
+			got = append(got, name)
+		}
+		if result.returned != len(got) || result.total != len(got) {
+			t.Errorf("%s returned %d of %d, got %v", id, result.returned, result.total, got)
+		}
+		return got
+	}
+	if !slices.Contains(browse("0"), "nextup") || !slices.Contains(browse("nextup"), "Show 01") {
+		t.Fatal("Next Up missing before combining")
+	}
+	x.setting(t, func(settings *accounts.Settings) { settings.CombineWatchingApps = true })
+	if got := browse("resume"); !slices.Equal(got, []string{"Show 01", "Show 00"}) {
+		t.Errorf("combined by most recent play: %v", got)
+	}
+	if slices.Contains(browse("0"), "nextup") || len(browse("nextup")) != 0 {
+		t.Error("Next Up still lists episodes after combining")
+	}
+	x.setting(t, func(settings *accounts.Settings) { settings.CombineWatchingApps = false })
+	if !slices.Contains(browse("nextup"), "Show 01") {
+		t.Error("separating the rows did not restore Next Up")
+	}
+}
+
 // bigCatalog is an addon whose catalog holds count movies, a page of 100
 // at a time.
 func bigCatalog(t *testing.T, count int) string {
@@ -456,6 +506,12 @@ func TestADLNADeviceReadsABigCatalogPageByPage(t *testing.T) {
 	if _, err := s.addons.Install(t.Context(), addons.Shared(), bigCatalog(t, 450), false); err != nil {
 		t.Fatal(err)
 	}
+	db, counter := countedPool(t, s.pool)
+	options := s.handler.Options
+	s.library = library.New(db, s.addons, options.Stremio, options.Logger, s.store.Settings)
+	s.library.SetFollowUps()
+	options.Library = s.library
+	s.handler = New(options)
 	s.setting(t, func(settings *accounts.Settings) { settings.DLNANewDevicesUser = &user.ID })
 	d := shareOverDLNA(t, s)
 	views, _ := parseDIDL(t, d.browse(t, "0", "BrowseDirectChildren", 0, 0).didl)
@@ -463,11 +519,15 @@ func TestADLNADeviceReadsABigCatalogPageByPage(t *testing.T) {
 		t.Fatal("a new device does not show the libraries of the user chosen for new devices")
 	}
 	for _, page := range []struct{ start, count int }{{0, 50}, {150, 50}, {390, 50}} {
+		counter.reset()
 		result := d.browse(t, views[0].ID, "BrowseDirectChildren", page.start, page.count)
 		_, items := parseDIDL(t, result.didl)
 		if result.returned != page.count || len(items) != page.count || items[0].Title != fmt.Sprintf("Title %04d", page.start) ||
 			result.total < page.start+page.count {
 			t.Errorf("page from %d: %d returned of %d, first %v", page.start, result.returned, result.total, titles(items[:min(1, len(items))]))
+		}
+		if reads := counter.matching("SELECT key, data FROM items WHERE id ="); reads != 0 {
+			t.Errorf("page from %d: %d individual reads for %d movies", page.start, reads, page.count)
 		}
 	}
 	// From as far as integers go, past every title.

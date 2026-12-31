@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.185.0':
+          'Le tri par date d’ajout reste fiable pendant le chargement du catalogue. Les lecteurs DLNA chargent les fiches par lots. Après la fusion des rangées, le dossier «\u202fÀ suivre\u202f» mémorisé par le lecteur ne répète plus les épisodes.',
         '0.184.0':
           'Le guide TV se met à jour plus vite pour les chaînes avec replay. Les pages déjà chargées restent disponibles pendant le défilement et le total est correct même si la dernière page est pleine.',
         '0.183.0':

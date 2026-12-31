@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.185.0':
+          'Die Sortierung nach Hinzufügedatum bleibt beim Laden stabil. DLNA-Player laden Videodetails gebündelt. Nach dem Zusammenlegen der Reihen zeigt ein gespeicherter Ordner „Als Nächstes“ die Folgen nicht mehr doppelt an.',
         '0.184.0':
           'Der TV-Guide wird für Sender mit Replay schneller aktualisiert. Beim Scrollen bleiben bereits geladene Seiten verfügbar. Auch bei einer vollen letzten Seite stimmt die Gesamtzahl der Titel.',
         '0.183.0':

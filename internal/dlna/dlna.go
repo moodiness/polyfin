@@ -38,6 +38,7 @@ type Library interface {
 	Search(ctx context.Context, user accounts.User, term string, kinds []library.Kind, limit int) ([]library.Item, error)
 	SearchMusic(ctx context.Context, user accounts.User, term string, kinds []library.Kind, limit int) ([]library.Item, error)
 	Item(ctx context.Context, user accounts.User, id accounts.ID) (library.Item, error)
+	ListingAhead(ctx context.Context, user accounts.User, items []library.Item) context.Context
 	Music(ctx context.Context, user accounts.User, q library.MusicQuery) ([]library.Item, error)
 	HasChannels(ctx context.Context, user accounts.User) (bool, error)
 	Channels(ctx context.Context, user accounts.User) ([]library.Item, error)

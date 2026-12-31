@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.185.0':
+          'El orden por fecha de incorporación se mantiene al cargar el catálogo. Los reproductores DLNA cargan las fichas por lotes. Al combinar las filas, la carpeta guardada «A continuación» ya no repite los episodios.',
         '0.184.0':
           'La guía de TV se actualiza más rápido en los canales con Replay. Las páginas ya cargadas siguen disponibles al desplazarte y el total de títulos es correcto aunque la última página esté llena.',
         '0.183.0':

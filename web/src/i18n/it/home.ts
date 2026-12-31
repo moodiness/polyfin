@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.185.0':
+          'L’ordine per data di aggiunta resta stabile mentre il catalogo si carica. I lettori DLNA caricano le schede in gruppo. Dopo aver unito le righe, la cartella «Prossimo» salvata dal lettore non mostra più gli episodi due volte.',
         '0.184.0':
           'La guida TV si aggiorna più velocemente per i canali con Replay. Durante lo scorrimento le pagine già caricate restano disponibili e il totale dei titoli è corretto anche quando l’ultima pagina è piena.',
         '0.183.0':
