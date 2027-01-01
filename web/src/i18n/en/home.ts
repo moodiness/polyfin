@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.191.0':
+          'With a long watch history, watched episodes load faster when you open a series or season. Continue Watching also loads faster when an app requests it for one library.',
         '0.190.0':
           'Filtering episodes by age rating takes fewer database queries. TV diagnostics compare the versions sent on the title page and for playback. Channel matching can resume while another guide is offline.',
         '0.189.0':

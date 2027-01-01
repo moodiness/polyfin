@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.191.0':
+          'Si votre historique est long, la liste des épisodes vus d’une série ou d’une saison s’affiche plus vite. C’est aussi le cas de «\u202fContinuer de regarder\u202f» quand une application demande les titres d’une seule bibliothèque.',
         '0.190.0':
           'Le filtrage des épisodes par classification demande moins de requêtes. Le diagnostic TV compare les versions envoyées sur la fiche et à la lecture. Les chaînes peuvent être associées même si un autre guide est indisponible.',
         '0.189.0':

@@ -403,6 +403,13 @@ func TestCollectionsCanGroupCollections(t *testing.T) {
 	if got := names(ancestors); !slices.Equal(got, []string{"Comedy", "Genres"}) {
 		t.Errorf("ancestors: %v", got)
 	}
+	// A stored listing can supply a different immediate folder. The
+	// original collection must still lead to its library for both films.
+	page.Items[0].ParentID = accounts.ID{}
+	under, err := e.service.TitlesUnder(t.Context(), e.member, []*Item{&page.Items[0], &page.Items[1]}, genres.ID)
+	if err != nil || !under[page.Items[0].ID] || !under[page.Items[1].ID] {
+		t.Errorf("movies under Genres: %v, %v", under, err)
+	}
 }
 
 func TestCollectionsGroupCatalogs(t *testing.T) {

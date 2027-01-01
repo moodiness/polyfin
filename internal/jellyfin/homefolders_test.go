@@ -149,6 +149,13 @@ func TestHomeVideoDirectories(t *testing.T) {
 	if len(parents) != 4 || parents[0].Id != spring.Id || parents[3].Id != root {
 		t.Fatalf("ancestors: %+v", parents)
 	}
+	if status, body := s.call(http.MethodPost, "/UserPlayedItems/"+first, app("tv", token), nil); status != http.StatusOK {
+		t.Fatalf("played: %d %s", status, body)
+	}
+	played := list(show.Id, "&Recursive=true&IncludeItemTypes=Video&IsPlayed=true")
+	if len(played.Items) != 1 || played.Items[0].Id != first {
+		t.Errorf("played in nested directories: %v", itemNames(played.Items))
+	}
 	for _, test := range []struct {
 		name   string
 		change func(*accounts.UserChanges)

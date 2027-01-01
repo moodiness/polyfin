@@ -2927,6 +2927,31 @@ func (s *Service) ItemsOf(ctx context.Context, user accounts.User, ids []account
 
 // itemsOf is ItemsOf in v, without administrators' edits.
 func (s *Service) itemsOf(ctx context.Context, v view, ids []accounts.ID, kinds []Kind) ([]Item, error) {
+	found, credited, err := s.describeItems(ctx, v, ids, kinds)
+	if err != nil {
+		return nil, err
+	}
+	var titles []*Item
+	for i, item := range found {
+		if item != nil && credited[i] {
+			titles = append(titles, item)
+		}
+	}
+	s.titlesFromTMDB(ctx, titles)
+	s.localLengths(ctx, titles)
+	items := make([]Item, 0, len(ids))
+	for _, item := range found {
+		if item != nil {
+			items = append(items, *item)
+		}
+	}
+	return items, nil
+}
+
+// describeItems checks access and describes a listing in order, leaving
+// missing items nil. The second result marks titles whose credits and
+// local durations are still to be filled in. Finding folders needs neither.
+func (s *Service) describeItems(ctx context.Context, v view, ids []accounts.ID, kinds []Kind) ([]*Item, []bool, error) {
 	// The items show the user's language as far as it is kept, as
 	// listings do (see shown).
 	ctx = withListing(ctx)
@@ -2934,7 +2959,7 @@ func (s *Service) itemsOf(ctx context.Context, v view, ids []accounts.ID, kinds 
 	// one are described one by one.
 	records, err := s.loadAll(ctx, ids)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	byID := make(map[accounts.ID]record, len(records))
 	for _, r := range records {
@@ -2942,12 +2967,12 @@ func (s *Service) itemsOf(ctx context.Context, v view, ids []accounts.ID, kinds 
 	}
 	gone, err := s.goneVideos(ctx, records)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Seasons and episodes are described from their series, and tracks
 	// show their albums' artwork, read together rather than one by one.
 	if ctx, err = s.withPreloaded(ctx, unloadedParents(ctx, records)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ctx = s.localMetasAhead(ctx, v, records, byID, kinds)
 	found := make([]*Item, len(ids))
@@ -3016,21 +3041,7 @@ func (s *Service) itemsOf(ctx context.Context, v view, ids []accounts.ID, kinds 
 		})
 	}
 	_ = g.Wait()
-	var titles []*Item
-	for i, item := range found {
-		if item != nil && credited[i] {
-			titles = append(titles, item)
-		}
-	}
-	s.titlesFromTMDB(ctx, titles)
-	s.localLengths(ctx, titles)
-	items := make([]Item, 0, len(ids))
-	for _, item := range found {
-		if item != nil {
-			items = append(items, *item)
-		}
-	}
-	return items, nil
+	return found, credited, nil
 }
 
 // seriesEpisodes describes the episodes of wanted, of the series seriesID,
@@ -4320,7 +4331,7 @@ func (s *Service) Ancestors(ctx context.Context, user accounts.User, id accounts
 		return nil, err
 	}
 	var result []Item
-	for parent := item.ParentID; parent != (accounts.ID{}) && len(result) < 6; {
+	for parent := item.ParentID; parent != (accounts.ID{}) && len(result) < maxListingDepth; {
 		folder, err := s.Item(ctx, user, parent)
 		if err != nil {
 			// A folder the user can no longer reach ends the chain.
@@ -4330,6 +4341,105 @@ func (s *Service) Ancestors(ctx context.Context, user accounts.User, id accounts
 		parent = folder.ParentID
 	}
 	return result, nil
+}
+
+// TitlesUnder checks the ancestors of visible movies, series, seasons
+// and episodes. Other kinds have no entry in the result. As in Ancestors,
+// the folder must itself be visible and at most maxListingDepth levels up.
+func (s *Service) TitlesUnder(ctx context.Context, user accounts.User, items []*Item, parent accounts.ID) (map[accounts.ID]bool, error) {
+	under := make(map[accounts.ID]bool)
+	above := make(map[accounts.ID]accounts.ID)
+	var titles []accounts.ID
+	for _, item := range items {
+		switch item.Kind {
+		case KindEpisode, KindSeason:
+			// The series description already gave us the folder.
+			above[item.ID] = item.ParentID
+		case KindMovie, KindSeries:
+			// A stored order can place a title in a different
+			// library from the one recorded when it was first listed.
+			titles = append(titles, item.ID)
+		default:
+			continue
+		}
+		under[item.ID] = false
+	}
+	if len(under) == 0 {
+		return under, nil
+	}
+	v, err := s.view(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.folderLinks(ctx, v, titles, above, parent); err != nil {
+		return nil, err
+	}
+	if _, visible := above[parent]; !visible {
+		return under, nil
+	}
+	for id := range under {
+		at := id
+		for range maxListingDepth {
+			at = above[at]
+			if at == (accounts.ID{}) {
+				break
+			}
+			if at == parent {
+				under[id] = true
+				break
+			}
+		}
+	}
+	return under, nil
+}
+
+// folderLinks fills above with the visible links Ancestors would follow,
+// one batch per level. Missing or inaccessible folders break the chain.
+// Only this listing uses the links, never another request or user.
+func (s *Service) folderLinks(ctx context.Context, v view, titles []accounts.ID, above map[accounts.ID]accounts.ID, parent accounts.ID) error {
+	read := func(ids []accounts.ID) error {
+		found, _, err := s.describeItems(ctx, v, ids, nil)
+		if err != nil {
+			return err
+		}
+		for _, item := range found {
+			if item != nil {
+				above[item.ID] = item.ParentID
+			}
+		}
+		return nil
+	}
+	if len(titles) > 0 {
+		if err := read(titles); err != nil {
+			return err
+		}
+	}
+	seen := make(map[accounts.ID]bool)
+	for _, id := range titles {
+		seen[id] = true
+	}
+	for range maxListingDepth {
+		titles = titles[:0]
+		for child, folder := range above {
+			if child == parent || folder == (accounts.ID{}) || seen[folder] {
+				continue
+			}
+			seen[folder] = true
+			if _, ok := v.library(folder); ok {
+				// The view confirms access without generating artwork.
+				above[folder] = accounts.ID{}
+			} else if _, known := above[folder]; !known {
+				titles = append(titles, folder)
+			}
+		}
+		if len(titles) == 0 {
+			break
+		}
+		if err := read(titles); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Genres lists the genres a library's catalog can be narrowed to: only its

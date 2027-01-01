@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.191.0':
+          'Se la cronologia è lunga, l’elenco degli episodi visti di una serie o di una stagione si carica più velocemente. Lo stesso vale per «Continua a guardare» quando un’app richiede i titoli di una sola libreria.',
         '0.190.0':
           'Il filtro per età degli episodi richiede meno query. La diagnostica TV confronta le versioni inviate nella scheda e alla riproduzione. I canali possono essere abbinati anche se un’altra guida non è disponibile.',
         '0.189.0':

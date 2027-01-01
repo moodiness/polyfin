@@ -19,44 +19,57 @@ import (
 	"github.com/moodiness/polyfin/internal/userdata"
 )
 
-// within reports whether item lies under the folder parent: the series or
-// season of an episode, or the library or collection a title was listed
-// in.
-func (h *Handler) within(ctx context.Context, user accounts.User, item library.Item, parent accounts.ID) bool {
-	if item.ParentID == parent || item.SeriesID == parent || item.SeasonID == parent {
-		return true
-	}
-	folders, err := h.Library.Ancestors(ctx, user, item.ID)
-	if err != nil {
-		return false
-	}
-	return slices.ContainsFunc(folders, func(folder library.Item) bool { return folder.ID == parent })
-}
-
-// keepWithin keeps the items whose folder, as of, lies under parent.
-func (h *Handler) keepWithin(ctx context.Context, user accounts.User, items []library.Item, parent accounts.ID, of func(library.Item) library.Item) []library.Item {
+// keepWithin keeps the items under parent, in order. A catalog, stored
+// order or direct link can already place an item. Pass only the remaining
+// titles to the library, without copying a history's worth of descriptions.
+func (h *Handler) keepWithin(ctx context.Context, user accounts.User, items []library.Item, parent accounts.ID, known func(library.Item) bool) []library.Item {
 	inside := make([]bool, len(items))
+	var check []*library.Item
+	for i := range items {
+		item := &items[i]
+		inside[i] = item.ParentID == parent || item.SeriesID == parent || item.SeasonID == parent || known != nil && known(*item)
+		if !inside[i] {
+			check = append(check, item)
+		}
+	}
+	if len(check) == 0 {
+		return items
+	}
+	under, err := h.Library.TitlesUnder(ctx, user, check, parent)
+	if err != nil {
+		h.Logger.Debug("The folders of a listing could not be read together", "error", err)
+	}
+
+	// Use Ancestors for kinds placed only when opened (home videos,
+	// for example) and as a fallback if a batch fails.
 	var wg sync.WaitGroup
 	limit := make(chan struct{}, 8)
-	for i, item := range items {
+	for i := range items {
+		if inside[i] {
+			continue
+		}
+		id := items[i].ID
+		if in, ok := under[id]; ok {
+			inside[i] = in
+			continue
+		}
+		limit <- struct{}{}
 		wg.Go(func() {
 			defer logPanic(h.Logger, "Placing a title in a folder ended on a panic")
-			limit <- struct{}{}
 			defer func() { <-limit }()
-			inside[i] = h.within(ctx, user, of(item), parent)
+			ancestors, err := h.Library.Ancestors(ctx, user, id)
+			inside[i] = err == nil && slices.ContainsFunc(ancestors, func(folder library.Item) bool { return folder.ID == parent })
 		})
 	}
 	wg.Wait()
 	kept := items[:0]
-	for i, item := range items {
+	for i := range items {
 		if inside[i] {
-			kept = append(kept, item)
+			kept = append(kept, items[i])
 		}
 	}
 	return kept
 }
-
-func itself(item library.Item) library.Item { return item }
 
 // entryIDs lists the items of entries, each once.
 func entryIDs(entries []userdata.Entry) []accounts.ID {
@@ -225,7 +238,7 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 			return !keep(item) || playing[item.ID] || (term != "" && !strings.Contains(strings.ToLower(item.Name), term))
 		})
 		if hasParent {
-			described = h.keepWithin(r.Context(), user, described, parent, itself)
+			described = h.keepWithin(r.Context(), user, described, parent, nil)
 		} else if described, err = h.withoutHomeExcludes(r.Context(), user, described); err != nil {
 			h.internalError(w, r, err)
 			return
@@ -1341,20 +1354,7 @@ func (h *Handler) keepUnder(r *http.Request, user accounts.User, items []library
 		}
 	}
 	found := func(item library.Item) bool { return titles[item.ID] || titles[item.SeriesID] || catalog && in(item) }
-	var others []library.Item
-	for _, item := range items {
-		if !found(item) {
-			others = append(others, item)
-		}
-	}
-	if len(others) == 0 {
-		return items
-	}
-	under := map[accounts.ID]bool{}
-	for _, item := range h.keepWithin(ctx, user, others, parent, itself) {
-		under[item.ID] = true
-	}
-	return slices.DeleteFunc(items, func(item library.Item) bool { return !found(item) && !under[item.ID] })
+	return h.keepWithin(ctx, user, items, parent, found)
 }
 
 // excludingListing lists the children of a folder the filter keeps, for
