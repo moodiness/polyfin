@@ -4112,6 +4112,9 @@ func (s *Service) searchItems(ctx context.Context, v view, term string, kinds []
 		owned = append(owned, options.copies)
 	}
 	items, matches = oneEach(items, matches, places, owned)
+	if !options.copies && len(items) > 1 && v.movieCopies() {
+		items, matches = s.joinMovieCopies(ctx, v, items, matches, records)
+	}
 	s.translate(ctx, v, items)
 	order = order[:0]
 	for i, item := range items {

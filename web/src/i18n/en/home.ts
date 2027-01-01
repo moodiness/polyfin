@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.189.0':
+          'Apps that need subtitles drawn on the video can now show ASS and SSA tracks. With Xtream copies enabled, a movie saved by its IMDb ID can find its TMDB version and appear once in search.',
         '0.188.0':
           'If an addon is temporarily unavailable, Polyfin tries again after ten minutes to load episodes for Next Up and Upcoming. Checking channels with multiple TV guides is faster.',
         '0.187.0':

@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.189.0':
+          'Les applications qui ont besoin de sous-titres incrustés peuvent désormais afficher les pistes ASS et SSA. Si les copies Xtream sont activées, un film enregistré avec son identifiant IMDb peut retrouver sa version via TMDB et n’apparaître qu’une fois dans la recherche.',
         '0.188.0':
           'Après une panne temporaire d’une extension, Polyfin réessaie de récupérer les épisodes au bout de dix minutes pour «\u202fÀ suivre\u202f» et «\u202fÀ venir\u202f». La vérification des chaînes qui ont plusieurs guides TV est plus rapide.',
         '0.187.0':

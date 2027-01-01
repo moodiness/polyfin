@@ -521,6 +521,11 @@ func (s *Service) resolvedVersions(ctx context.Context, user accounts.User, t ta
 	}
 	if mode == waitAll || mode == staleNow {
 		s.embed(ctx, v, &t, true)
+		if t.kind == KindMovie && validTitleIMDb(t.id) && t.ids["Imdb"] == t.id && t.ids["Tmdb"] == "" &&
+			!markOf(ctx).background && s.lookups.Enabled() && v.movieCopies() && s.overridesNow().fields[id].TmdbID == nil {
+			copies := s.moviePairs(ctx, v, []string{t.id})
+			ctx = context.WithValue(ctx, streamCopiesKey{}, copies)
+		}
 	}
 	serving := s.streamServing(ctx, v, t)
 	// A linked channel's own streams come first, then those of the

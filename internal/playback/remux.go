@@ -60,6 +60,7 @@ type Remux struct {
 	// burned in instead, which FFmpeg reads beside the version.
 	Burn     *int
 	BurnFile string
+	Styled   *hls.StyledSubtitle
 	// MinSegments is how many segments the app asks the first playlist of
 	// a live stream to list (its TranscodingUrl's MinSegments), 0 when it
 	// asks none (see hls.Manager.LivePlaylist).
@@ -769,6 +770,9 @@ func (r Remux) videoConversion() string {
 		return ""
 	}
 	burn := r.BurnFile
+	if r.Styled != nil {
+		burn = "ass " + r.Styled.Key
+	}
 	if r.Burn != nil {
 		burn = "stream " + strconv.Itoa(*r.Burn)
 	}
@@ -931,7 +935,7 @@ func (remux Remux) encoding(c *VideoConversion, video media.Stream, t Tuning) *h
 	// keeps (see hls.VideoEncoding.Colors).
 	colors := hls.Colors{Range: video.ColorRange, Matrix: video.ColorSpace, Transfer: video.ColorTransfer, Primaries: video.ColorPrimaries}
 	e := &hls.VideoEncoding{Encoder: c.Encoder, Width: c.Width, Height: c.Height, Profile: c.Profile, ToneMap: c.ToneMap, ToneMapOnCPU: c.ToneMapOnCPU,
-		ToneMapReason: c.ToneMapReason, Deinterlace: c.Deinterlace, Burn: remux.Burn, BurnFile: remux.BurnFile, Colors: colors, Hardware: c.Hardware,
+		ToneMapReason: c.ToneMapReason, Deinterlace: c.Deinterlace, Burn: remux.Burn, BurnFile: remux.BurnFile, Styled: remux.Styled, Colors: colors, Hardware: c.Hardware,
 		Preset: t.Preset, Quality: t.quality(c.Codec), ToneMapCurve: t.ToneMapCurve, ToneMapPeak: t.ToneMapPeak, ToneMapDesat: t.ToneMapDesat,
 		Deinterlacer: t.Deinterlacer, DoubleRate: double, DecodeOnCPU: !t.DecodesOnGPU(video.Codec, video.BitDepth)}
 	c.encodeAt(e, rate)

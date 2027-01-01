@@ -126,7 +126,13 @@ An MPEG-TS file has no index to cut it by its keyframes. This also holds for add
 - **Which titles:** movies and episodes whose description gives a TMDB or IMDb id, an episode by its series' ids and its season and number, as TMDB numbers it when the series has a TMDB id, else as IMDb does. A home video, a plain file, or a title with neither id gets no copies. Specials (season 0) get none: catalogs and providers number them differently.
 - **M3U playlists:** they give no ids and no details to confirm a title by, so the option is for Xtream accounts only.
 
-**How an entry is matched.** Never by a guess: when Polyfin cannot tell, it offers nothing.
+**Movies listed under different identifiers.** A movie you saved from a catalog may have only an IMDb ID, while the provider gives only a TMDB ID. Polyfin checks the catalogs your account can access and the links already confirmed by TMDB. It keeps the saved movie's identifier, resume point and history.
+
+If the server has a TMDB API key, opening the movie or finding a possible copy in search can start a background lookup by IMDb ID. Polyfin sends the identifier to TMDB. It reuses confirmed links on later requests. A slow or unavailable service can leave the results separate until the next search.
+
+Search lists the movie once when the same file is available on the original movie and the identifiers and known years agree. A provider entry with several files stays separate. You can still browse the provider's library directly. Turning the option off restores separate results.
+
+**How an entry is matched.** A name alone never selects a file.
 
 | The entry | Offered |
 |---|---|

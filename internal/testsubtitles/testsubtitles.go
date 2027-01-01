@@ -1,6 +1,6 @@
 // Package testsubtitles writes picture subtitles for tests: a red
 // rectangle, or captions of text (see Captions), as a PGS stream (a .sup
-// file) and as a VobSub pair.
+// file) and as a VobSub pair. The rectangle can also be drawn by ASS.
 package testsubtitles
 
 import (
@@ -20,6 +20,30 @@ type Rectangle struct {
 }
 
 func u16(v int) []byte { return []byte{byte(v >> 8), byte(v)} }
+
+// ASS draws the rectangle with a vector path. No installed font or
+// platform-specific glyph shape determines the pixels under test.
+func (r Rectangle) ASS() []byte {
+	var out bytes.Buffer
+	fmt.Fprintf(&out, `[Script Info]
+ScriptType: v4.00+
+PlayResX: %d
+PlayResY: %d
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,20,&H000000FF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+`, r.CanvasWidth, r.CanvasHeight)
+	stamp := func(d time.Duration) string {
+		return fmt.Sprintf("%d:%02d:%02d.%02d", d/time.Hour, d/time.Minute%60, d/time.Second%60, d/(10*time.Millisecond)%100)
+	}
+	for _, span := range r.Shown {
+		fmt.Fprintf(&out, `Dialogue: 0,%s,%s,Default,,0,0,0,,{\pos(%d,%d)\p1}m 0 0 l %d 0 %d %d 0 %d`+"\n",
+			stamp(span[0]), stamp(span[1]), r.X, r.Y, r.Width, r.Width, r.Height, r.Height)
+	}
+	return out.Bytes()
+}
 
 // PGS writes the rectangle as a PGS stream, in palette color 1.
 func (r Rectangle) PGS() []byte {

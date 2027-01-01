@@ -12,6 +12,8 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
+	"github.com/moodiness/polyfin/internal/hls"
+	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/media"
 	"github.com/moodiness/polyfin/internal/playback"
 	"github.com/moodiness/polyfin/internal/stremio"
@@ -272,5 +274,91 @@ func TestAttachedFilesOtherThanFontsAreDownloads(t *testing.T) {
 	_ = json.Unmarshal([]byte(served), &message)
 	if status != recorded.Status || !strings.HasPrefix(message, "Attachment with stream index 5 can't be extracted for MediaSource ") {
 		t.Errorf("cover art: %d %q, want %d", status, message, recorded.Status)
+	}
+}
+
+func TestBurningAnEmbeddedScriptKeepsStylesAndFonts(t *testing.T) {
+	t.Parallel()
+	s, user, _, id := playingFile(t, subtitledFile)
+	versions, err := s.library.Versions(t.Context(), user, id)
+	if err != nil || len(versions) != 1 {
+		t.Fatalf("versions %d: %v", len(versions), err)
+	}
+	v := versions[0]
+	analysis, ok := s.handler.Playback.Analyzed(t.Context(), v.ID)
+	if !ok {
+		t.Fatal("missing analysis")
+	}
+	for _, other := range []int{-1, 0, 1, 3, 200} {
+		if sub := s.handler.styledTrack(t.Context(), id, v, analysis, versionSubtitles{}, other); sub != nil {
+			t.Errorf("treated index %d as a script", other)
+		}
+	}
+	sub := s.handler.styledTrack(t.Context(), id, v, analysis, versionSubtitles{}, 2)
+	if sub == nil {
+		t.Fatal("missing styled track")
+	}
+	script, fonts, err := sub.Read(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) []byte {
+		data, err := os.ReadFile(filepath.Join("..", "container", "testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	want, err := subtitles.ParseScript(read("subtitles.ass"))
+	if err != nil || string(script) != string(want.Bytes()) {
+		t.Errorf("script did not round-trip: %v", err)
+	}
+	if len(fonts) != 1 || string(fonts[0]) != string(read("Dummy.ttf")) {
+		t.Errorf("got %d attachments, want the embedded font", len(fonts))
+	}
+}
+
+func TestStyledSidecarIsReadOnlyForTheEncoding(t *testing.T) {
+	t.Parallel()
+	s, user, _, movie := playingFile(t, subtitledFile)
+	versions, err := s.library.Versions(t.Context(), user, movie)
+	if err != nil || len(versions) != 1 {
+		t.Fatalf("versions %d: %v", len(versions), err)
+	}
+	v := versions[0]
+	analysis, ok := s.handler.Playback.Analyzed(t.Context(), v.ID)
+	if !ok {
+		t.Fatal("missing analysis")
+	}
+	data, err := os.ReadFile(filepath.Join("..", "container", "testdata", "subtitles.ass"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := newSubtitleSource(t, func(path string, n int) (int, string) {
+		if path == "/file.ass" {
+			return http.StatusOK, string(data)
+		}
+		return http.StatusOK, smallSubtitle
+	})
+	first, second := source.file(1, "/file.ass"), source.file(2, "/wrong.ssa")
+	first.Format, second.Format = "ass", "ssa"
+	files := versionSubtitles{front: []library.ExternalSubtitle{first, second}}
+	get := func(index int) *hls.StyledSubtitle {
+		sub := s.handler.styledTrack(t.Context(), movie, v, analysis, files, index)
+		if sub == nil {
+			t.Fatalf("no script for %d", index)
+		}
+		return sub
+	}
+	good, bad, embedded := get(0), get(1), get(4)
+	if good.Key == bad.Key || good.Key == embedded.Key || source.requests("/file.ass") != 0 {
+		t.Fatal("shared key or eager read")
+	}
+	if _, _, err := bad.Read(t.Context()); err == nil {
+		t.Fatal("accepted a non-script file")
+	}
+	script, _, err := good.Read(t.Context())
+	if err != nil || len(script) == 0 || source.requests("/file.ass") != 1 {
+		t.Fatalf("script: %d bytes, %v", len(script), err)
 	}
 }

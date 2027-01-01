@@ -961,3 +961,49 @@ var playbackShapes = shapeRules{
 		"CommunityRating": {"item-media-sources", "sessions-now-playing"}, "OfficialRating": {"item-media-sources"},
 	},
 }
+
+func TestStyledSubtitlesOnAndroidTV(t *testing.T) {
+	t.Parallel()
+	for _, codec := range []string{"ass", "ssa"} {
+		t.Run(codec, func(t *testing.T) {
+			t.Parallel()
+			p := playing(t)
+			// After the addon's file, FFmpeg stream 2 is stream 3 to the app.
+			p.remuxable(t, media.Stream{Index: 2, Type: "subtitle", Codec: codec, Language: "eng"})
+			ask := func(profile string, index int) (MediaSourceInfo, string) {
+				t.Helper()
+				answer := p.ask(t, p.token, p.movie, p.profile(t, profile), map[string]any{"MediaSourceId": p.movie, "SubtitleStreamIndex": index})
+				if len(answer.MediaSources) != 1 {
+					t.Fatalf("got %d versions", len(answer.MediaSources))
+				}
+				source := answer.MediaSources[0]
+				for _, track := range source.MediaStreams {
+					if track.Index == 3 {
+						return source, track.DeliveryMethod
+					}
+				}
+				t.Fatal("missing subtitle")
+				return MediaSourceInfo{}, ""
+			}
+			if src, method := ask("android-tv-exoplayer", 3); !src.SupportsDirectPlay || method != "Embed" || deref(src.DefaultSubtitleStreamIndex) != 3 {
+				t.Error("expected an embedded track in direct play")
+			}
+			if src, _ := ask("androidtv", -1); !src.SupportsDirectPlay || deref(src.DefaultSubtitleStreamIndex) != -1 {
+				t.Error("explicitly disabled track forced conversion")
+			}
+			src, method := ask("androidtv", 3)
+			if p.handler.Playback.Capabilities().ASS {
+				if src.SupportsDirectPlay || method != "Encode" || !strings.Contains(src.TranscodingUrl, "SubtitleStreamIndex=3&") ||
+					!strings.Contains(src.TranscodingUrl, "SubtitleMethod=Encode") || !strings.Contains(src.TranscodingUrl, "allowVideoStreamCopy=false") {
+					t.Errorf("direct=%v, delivery=%q, selected=%d, transcoding=%v", src.SupportsDirectPlay, method, deref(src.DefaultSubtitleStreamIndex), src.TranscodingUrl != "")
+				}
+			} else if !src.SupportsDirectPlay || method != "Drop" {
+				t.Error("without libass the video must still play")
+			}
+			p.permit(t, p.user, false, true, true)
+			if src, method := ask("androidtv", 3); !src.SupportsDirectPlay || method != "Drop" || deref(src.DefaultSubtitleStreamIndex) != -1 {
+				t.Error("a forbidden conversion must leave the video playable")
+			}
+		})
+	}
+}

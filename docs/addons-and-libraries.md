@@ -397,7 +397,8 @@ Search results, search hints and the search in Polyfin's own Stremio addon group
 - **Matching titles** share a provider identifier. If one catalog uses IMDb and another uses TMDB, a third result that gives both can link them even when it arrives last.
 - **Different works** stay separate when their type, known years or identifiers conflict. A matching name and year alone are insufficient. A movie and a series may have the same number on TMDB.
 - **Search order** follows the best name match among the copies. The item you open comes from the first source in [your source order](addons.md#the-order-of-sources). Stored titles come last.
-- **Playback** keeps that item's identifier and watch history. A matching catalog entry can supply the other [identifier a stream addon accepts](addons.md#identifiers-addons-accept). Local folders and IPTV sources keep their own items because their files play by their own identifiers.
+- **Playback** keeps that item's identifier and watch history. A matching catalog entry can supply the other [identifier a stream addon accepts](addons.md#identifiers-addons-accept). Local folders and IPTV sources keep their own items by default.
+- **Xtream copies in search** can appear as versions of an IMDb movie when [Offer copies as versions of the other libraries' titles](iptv-movies-and-series.md#versions-of-the-other-libraries-titles) is on. Polyfin keeps the movie and its best search rank if a unique Xtream result offers the same file on that movie. Conflicting identifiers or years keep the entries separate. The source library and availability checks still see the original entries.
 
 ##### Titles Polyfin keeps
 

@@ -1,6 +1,7 @@
 package hls
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -163,15 +164,19 @@ func checkBurned(t *testing.T, ffmpeg string, m *Manager, remux Remux, first int
 	for n := range remux.Plan.Len() {
 		joined = append(joined, read(func() (*os.File, error) { return m.Segment(ctx, key, open, n) })...)
 	}
+	checkSubtitlePixels(t, ffmpeg, joined, remux.Encode, timestampOffset.Seconds(), want)
+}
+
+func checkSubtitlePixels(t *testing.T, ffmpeg string, joined []byte, encoding *VideoEncoding, offset float64, want []shown) {
+	t.Helper()
 	all := filepath.Join(t.TempDir(), "joined.mp4")
 	if err := os.WriteFile(all, joined, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	encoding := remux.Encode
 	crop := "crop=1:1:" + strconv.Itoa(80*encoding.Width/160) + ":" + strconv.Itoa(70*encoding.Height/90)
 	for _, c := range want {
 		out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-copyts", "-i", all,
-			"-vf", "select=gte(t\\,"+strconv.FormatFloat(c.at+timestampOffset.Seconds(), 'f', 3, 64)+"),format=rgb24,"+crop,
+			"-vf", "select=gte(t\\,"+strconv.FormatFloat(c.at+offset, 'f', 3, 64)+"),format=rgb24,"+crop,
 			"-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-").Output()
 		if err != nil || len(out) != 3 {
 			t.Fatalf("pixel at %.1f s: %v", c.at, err)
@@ -180,4 +185,70 @@ func checkBurned(t *testing.T, ffmpeg string, m *Manager, remux Remux, first int
 			t.Errorf("at %.1f s: color %v, subtitle shown %v", c.at, out, c.red)
 		}
 	}
+}
+
+func TestStyledSubtitlesStayInTimeAcrossSeeks(t *testing.T) {
+	t.Parallel()
+	ffmpeg, ffprobe := tools(t)
+	// Exercise both the filter graph and filter option parsers.
+	dir := filepath.Join(t.TempDir(), "subtitles [a,b];it's here")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewManager(ffmpeg, dir, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	if !m.HasFilters("ass") || !slices.Contains(m.Encoders(), "libx264") {
+		t.Skip("requires FFmpeg with libass and libx264")
+	}
+	video, keyframes := source(t, ffmpeg, ffprobe, "aac")
+	plan := NewPlan(keyframes, 30*time.Second)
+	first := 0
+	for first < plan.Len() && plan.Start(first) <= 15*time.Second {
+		first++
+	}
+	if first == plan.Len() || plan.Start(first) >= 19*time.Second {
+		t.Fatal("no segment during the second cue")
+	}
+	rectangle := testsubtitles.Rectangle{CanvasWidth: 160, CanvasHeight: 90, X: 60, Y: 60, Width: 40, Height: 20,
+		Shown: [][2]time.Duration{{2 * time.Second, 5 * time.Second}, {15 * time.Second, 19 * time.Second}}}
+	reads := 0
+	sub := &StyledSubtitle{Key: "stream 2", Read: func(context.Context) ([]byte, [][]byte, error) {
+		reads++
+		return rectangle.ASS(), nil, nil
+	}}
+	enc := &VideoEncoding{Encoder: "libx264", Level: "4.1", Width: 160, Height: 90, Bitrate: 1_000_000, FrameRate: 24, Styled: sub}
+	remux := Remux{Input: video, Video: 0, Audio: 1, Format: FMP4, Plan: plan, Encode: enc}
+	checkBurned(t, ffmpeg, m, remux, first, []shown{{3, true}, {10, false}, {15.5, true}, {17, true}, {21, false}})
+	if reads != 1 {
+		t.Errorf("read the script %d times", reads)
+	}
+
+	// A progressive stream starts its output clock at zero after a seek.
+	var out bytes.Buffer
+	open := func(context.Context) (Remux, func(), error) { return remux, func() {}, nil }
+	key := Key{Session: "progressive", Audio: 1, Format: FMP4, Converts: true}
+	if err := m.Progressive(t.Context(), key, open, 15*time.Second, &out); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "out.mp4")
+	if err := os.WriteFile(file, out.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	last := map[string]float64{}
+	for _, packet := range probePackets(t, ffprobe, file) {
+		at, err := strconv.ParseFloat(packet.PTS, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last[packet.Type] = max(last[packet.Type], at)
+	}
+	for _, kind := range []string{"video", "audio"} {
+		if at := last[kind]; at < 14.8 || at > 15.3 {
+			t.Errorf("last %s timestamp %.3f, want about 15 s", kind, at)
+		}
+	}
+	checkSubtitlePixels(t, ffmpeg, out.Bytes(), enc, 0, []shown{{1, true}, {6, false}})
 }

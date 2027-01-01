@@ -1000,6 +1000,11 @@ func pictureProfile(t *testing.T, p playbackSetup) json.RawMessage {
 // returns the PGS file and the local version's media source.
 func localPictureFiles(t *testing.T, ffprobe string, video []byte) (playbackSetup, []byte, MediaSourceInfo) {
 	t.Helper()
+	return localSubtitleFiles(t, ffprobe, video, nil)
+}
+
+func localSubtitleFiles(t *testing.T, ffprobe string, video, script []byte) (playbackSetup, []byte, MediaSourceInfo) {
+	t.Helper()
 	var folders *localfiles.Service
 	s := newProbingServer(t, 10, ffprobe, func(o *Options, pool *pgxpool.Pool) {
 		folders = localfiles.New(pool, addons.New(pool, stremio.NewClient("test")), o.Library, slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -1017,8 +1022,12 @@ func localPictureFiles(t *testing.T, ffprobe string, video []byte) (playbackSetu
 	if err := os.MkdirAll(filepath.Join(dir, "Movie (2008)"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for name, data := range map[string][]byte{"Movie (2008).mkv": video, "Movie (2008).en.forced.sup": pgs, "Movie (2008).sdh.idx": []byte(idx),
-		"Movie (2008).sdh.sub": sub} {
+	files := map[string][]byte{"Movie (2008).mkv": video, "Movie (2008).en.forced.sup": pgs, "Movie (2008).sdh.idx": []byte(idx),
+		"Movie (2008).sdh.sub": sub}
+	if script != nil {
+		files["Movie (2008).en.ass"] = script
+	}
+	for name, data := range files {
 		if err := os.WriteFile(filepath.Join(dir, "Movie (2008)", name), data, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -1124,29 +1133,34 @@ func TestLocalPictureSubtitleFilesAreTracks(t *testing.T) {
 	}
 }
 
-// A picture subtitle file chosen on an app that cannot draw it is burned
-// into the video FFmpeg converts, reading the file through the loopback
-// interface, a VobSub pair's .sub file beside its .idx file: the pair
-// always, as it is not one file, the PGS file on an app that does not draw
-// PGS.
-func TestLocalPictureSubtitleFilesAreBurnedIn(t *testing.T) {
-	t.Parallel()
+// localBurnVideo prepares a short video with two picture subtitle files
+// and, optionally, one ASS track inside it and one beside it.
+func localBurnVideo(t *testing.T, embedded, sidecar []byte) (playbackSetup, MediaSourceInfo, string) {
+	t.Helper()
 	ffmpeg := os.Getenv("POLYFIN_TEST_FFMPEG")
 	if ffmpeg == "" {
 		t.Skip("POLYFIN_TEST_FFMPEG is not set")
 	}
 	ffprobe := filepath.Join(filepath.Dir(ffmpeg), "ffprobe")
 	video := filepath.Join(t.TempDir(), "video.mkv")
-	if out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
-		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "8", "-c:v", "libx264", "-preset", "veryfast", "-g", "48",
-		"-c:a", "aac", video).CombinedOutput(); err != nil {
+	args := []string{"-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"}
+	if embedded != nil {
+		sub := filepath.Join(t.TempDir(), "embedded.ass")
+		if err := os.WriteFile(sub, embedded, 0600); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, "-i", sub, "-map", "0", "-map", "1", "-map", "2", "-c:s", "ass")
+	}
+	args = append(args, "-t", "8", "-c:v", "libx264", "-preset", "veryfast", "-g", "48", "-c:a", "aac", video)
+	if out, err := exec.Command(ffmpeg, args...).CombinedOutput(); err != nil {
 		t.Fatalf("make the video: %v: %s", err, out)
 	}
 	data, err := os.ReadFile(video)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, _, local := localPictureFiles(t, ffprobe, data)
+	p, _, local := localSubtitleFiles(t, ffprobe, data, sidecar)
 	// Analyzed ahead: an 8-second video would stand in for the movie's two
 	// hours.
 	analysis, err := media.Prober{Path: ffprobe, Timeout: time.Minute}.Probe(t.Context(), video)
@@ -1158,32 +1172,79 @@ func TestLocalPictureSubtitleFilesAreBurnedIn(t *testing.T) {
 	if _, err := p.pool.Exec(t.Context(), "INSERT INTO media_analyses (version_id, analysis) VALUES ($1, $2)", localVersion(t, p, local).ID, encoded); err != nil {
 		t.Fatal(err)
 	}
+	return p, local, ffmpeg
+}
+
+// A picture subtitle file chosen on an app that cannot draw it is burned
+// into the video FFmpeg converts, reading the file through the loopback
+// interface, a VobSub pair's .sub file beside its .idx file: the pair
+// always, as it is not one file, the PGS file on an app that does not draw
+// PGS.
+func TestLocalPictureSubtitleFilesAreBurnedIn(t *testing.T) {
+	t.Parallel()
+	p, local, ffmpeg := localBurnVideo(t, nil, nil)
 	for _, c := range []struct {
 		profile  json.RawMessage
 		subtitle int
 	}{{pictureProfile(t, p), 2}, {p.profile(t, "jellyfin-web-chrome"), 1}} {
-		source := pictureInfo(t, p, local, c.profile, c.subtitle)
-		if !strings.Contains(source.TranscodingUrl, "SubtitleStreamIndex="+strconv.Itoa(c.subtitle)+"&") ||
-			!strings.Contains(source.TranscodingUrl, "SubtitleMethod=Encode") || !strings.Contains(source.TranscodingUrl, "allowVideoStreamCopy=false") ||
-			source.MediaStreams[c.subtitle].DeliveryMethod != "Encode" {
-			t.Fatalf("subtitle %d chosen: %s %s", c.subtitle, source.MediaStreams[c.subtitle].DeliveryMethod, source.TranscodingUrl)
+		checkBurnedPlayback(t, p, local, ffmpeg, c.profile, c.subtitle, true)
+	}
+}
+
+// Ask for each script through PlaybackInfo, then follow that URL down
+// to the actual video frames. The two tracks never overlap.
+func TestAndroidTVPlaysTheSelectedScript(t *testing.T) {
+	t.Parallel()
+	rect := testsubtitles.Rectangle{CanvasWidth: 160, CanvasHeight: 90, X: 60, Y: 60, Width: 40, Height: 20,
+		Shown: [][2]time.Duration{{time.Second, 3 * time.Second}, {5 * time.Second, 7 * time.Second}}}
+	sidecar := rect.ASS()
+	rect.Shown = [][2]time.Duration{{3 * time.Second, 5 * time.Second}}
+	p, local, ffmpeg := localBurnVideo(t, rect.ASS(), sidecar)
+	if !p.handler.Playback.Capabilities().ASS {
+		t.Skip("requires FFmpeg with libass")
+	}
+	profile := p.profile(t, "androidtv")
+	initial := pictureInfo(t, p, local, profile, -1)
+	var embedded, external bool
+	for _, stream := range initial.MediaStreams {
+		if strings.EqualFold(stream.Codec, "ass") {
+			if stream.IsExternal {
+				external = true
+			} else {
+				embedded = true
+			}
+			checkBurnedPlayback(t, p, local, ffmpeg, profile, stream.Index, stream.IsExternal)
 		}
-		file := played(t, p, ffmpeg, source.TranscodingUrl)
-		// The color of a pixel inside the rectangle, at a time of the
-		// title, shifted as the segments are (see hls.timestampOffset).
-		for _, at := range []struct {
-			seconds float64
-			red     bool
-		}{{2, true}, {4, false}, {6, true}} {
-			out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-copyts", "-i", file,
-				"-vf", "select=gte(t\\,"+strconv.FormatFloat(at.seconds+10, 'f', 3, 64)+"),scale=160:90,format=rgb24,crop=1:1:80:70",
-				"-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-").Output()
-			if err != nil || len(out) != 3 {
-				t.Fatalf("subtitle %d, pixel at %.0f s: %v", c.subtitle, at.seconds, err)
-			}
-			if red := out[0] > 160 && out[1] < 90 && out[2] < 90; red != at.red {
-				t.Errorf("subtitle %d at %.0f s: color %v, subtitle shown %v", c.subtitle, at.seconds, out, at.red)
-			}
+	}
+	if !embedded || !external {
+		t.Fatal("missing an ASS track")
+	}
+}
+
+// outside is true for a rectangle at 2 and 6 seconds, false for one at 4.
+func checkBurnedPlayback(t *testing.T, p playbackSetup, local MediaSourceInfo, ffmpeg string, profile json.RawMessage, subtitle int, outside bool) {
+	t.Helper()
+	source := pictureInfo(t, p, local, profile, subtitle)
+	if !strings.Contains(source.TranscodingUrl, "SubtitleStreamIndex="+strconv.Itoa(subtitle)+"&") ||
+		!strings.Contains(source.TranscodingUrl, "SubtitleMethod=Encode") || !strings.Contains(source.TranscodingUrl, "allowVideoStreamCopy=false") ||
+		source.MediaStreams[subtitle].DeliveryMethod != "Encode" {
+		t.Fatalf("subtitle %d chosen: %s %s", subtitle, source.MediaStreams[subtitle].DeliveryMethod, source.TranscodingUrl)
+	}
+	file := played(t, p, ffmpeg, source.TranscodingUrl)
+	// The color of a pixel inside the rectangle, at a time of the
+	// title, shifted as the segments are (see hls.timestampOffset).
+	for _, at := range []struct {
+		seconds float64
+		red     bool
+	}{{2, outside}, {4, !outside}, {6, outside}} {
+		out, err := exec.Command(ffmpeg, "-hide_banner", "-loglevel", "error", "-copyts", "-i", file,
+			"-vf", "select=gte(t\\,"+strconv.FormatFloat(at.seconds+10, 'f', 3, 64)+"),scale=160:90,format=rgb24,crop=1:1:80:70",
+			"-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-").Output()
+		if err != nil || len(out) != 3 {
+			t.Fatalf("subtitle %d, pixel at %.0f s: %v", subtitle, at.seconds, err)
+		}
+		if red := out[0] > 160 && out[1] < 90 && out[2] < 90; red != at.red {
+			t.Errorf("subtitle %d at %.0f s: color %v, subtitle shown %v", subtitle, at.seconds, out, at.red)
 		}
 	}
 }

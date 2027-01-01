@@ -1240,15 +1240,11 @@ func (h *Handler) decideTracks(p playable, version library.Version, streams []pl
 			decision = playback.Decide(request.DeviceProfile, described, options)
 		}
 	}
-	// A subtitle the app can only take burned into the video is burned in
-	// when it is pictures, an image track inside the file or a picture file
-	// beside it, and the video can be converted, as burning it in
-	// requires, and may be. Any other is left out rather than preventing
-	// playback, and so is one the app would take in HLS when the version
-	// cannot be streamed so.
+	// Only force a video conversion when we can render the selected
+	// track. Keep direct play and the user's preference otherwise.
 	if selected := options.SubtitleStreamIndex; !decision.DirectPlay && selected != nil && *selected >= 0 {
 		method := decision.Subtitles[*selected].Method
-		if method == "Encode" && allowed.Video && burnable(streams, analysis, *selected) {
+		if method == "Encode" && allowed.Video && burnable(streams, analysis, *selected, options.Can.ASS) {
 			burn := options
 			burn.ConvertVideo = true
 			if burned := playback.Decide(request.DeviceProfile, described, burn); burned.Streamed() && burned.Video != nil && permitted(allowed, burned) {
@@ -1497,7 +1493,7 @@ func (h *Handler) deliverable(ctx context.Context, decision playback.Decision, s
 			(pgs && locate(stream.Index-files))):
 		case delivery.Method == "Hls" && streamed && (stream.IsExternal || extractable):
 		case delivery.Method == "Encode" && streamed && decision.Video != nil && stream.Index == decision.SubtitleStreamIndex &&
-			burnable(streams, analysis, stream.Index):
+			burnable(streams, analysis, stream.Index, h.Playback.Capabilities().ASS):
 		default:
 			awaited = awaited || delivery.Method == "External" && (extractable || pgs)
 			decision.Subtitles[stream.Index] = playback.SubtitleDelivery{Method: "Drop"}
@@ -1595,10 +1591,14 @@ func (h *Handler) prefetchTorrentSubtitle(ctx context.Context, p playable, decis
 	}
 }
 
-// burnable reports whether the subtitle stream of Jellyfin index index can
-// be burned into converted video: a picture subtitle file, or an image
-// track inside the file.
-func burnable(streams []playback.MediaStream, analysis media.Analysis, index int) bool {
+// burnable reports whether the selected subtitle can be drawn on the
+// video. An OCR copy is text, never an embedded subtitle.
+func burnable(streams []playback.MediaStream, analysis media.Analysis, index int, ass bool) bool {
+	if ass && slices.ContainsFunc(streams, func(s playback.MediaStream) bool {
+		return s.Index == index && s.Type == "Subtitle" && s.CopyOf == nil && styledCodec(s.Codec)
+	}) {
+		return true
+	}
 	files := subtitleFiles(streams)
 	if index < files {
 		i := slices.IndexFunc(streams, func(s playback.MediaStream) bool { return s.Type == "Subtitle" && s.Index == index })
@@ -2416,14 +2416,18 @@ func (h *Handler) embeddedTrack(r *http.Request, item accounts.ID, stream int) (
 	if !ok || !playback.ExtractableSubtitle(analysis, stream) {
 		return subtitleText{}, false
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), trackWait)
+	return h.embeddedText(r.Context(), version, analysis, stream)
+}
+
+func (h *Handler) embeddedText(ctx context.Context, version library.Version, analysis media.Analysis, stream int) (subtitleText, bool) {
+	reading, cancel := context.WithTimeout(ctx, trackWait)
 	defer cancel()
-	if track, err := h.Playback.SubtitleTrack(ctx, version, analysis, stream); err == nil {
+	if track, err := h.Playback.SubtitleTrack(reading, version, analysis, stream); err == nil {
 		if text, err := readSubtitleText(track.Data); err == nil {
 			return text, true
 		}
 	}
-	cues, ok := h.Playback.ExtractedTrack(r.Context(), version.ID, analysis.Duration, stream)
+	cues, ok := h.Playback.ExtractedTrack(ctx, version.ID, analysis.Duration, stream)
 	return subtitleText{cues: cues}, ok
 }
 

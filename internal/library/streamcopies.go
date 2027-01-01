@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
 
@@ -20,6 +21,14 @@ type streamCopies struct {
 }
 
 type streamCopiesKey struct{}
+
+func (a installed) offersMovieCopies() bool {
+	return a.addon.IPTV() && a.addon.Manifest.Serves("stream", "movie", iptv.CopyIDPrefix)
+}
+
+func (v view) movieCopies() bool {
+	return slices.ContainsFunc(v.addons, installed.offersMovieCopies)
+}
 
 // A provider that accepts the original identifier is already asked once.
 // Only look for the other identifier when a provider requires it.
@@ -37,6 +46,9 @@ func (v view) needsCopy(kind Kind, id string, hasIMDb, hasTMDB bool) bool {
 		return false
 	}
 	for i := range v.addons {
+		if kind == KindMovie && other == "tmdb:" && v.addons[i].offersMovieCopies() {
+			return true
+		}
 		a := &v.addons[i].addon
 		if a.Stremio() && a.Manifest.Serves("stream", string(kind), other) && !a.Manifest.Serves("stream", string(kind), id) {
 			return true
@@ -139,6 +151,9 @@ func (s *Service) streamCopies(ctx context.Context, v view, ids []string) stream
 			}
 		}
 	}
+	if len(imdb) > 0 && v.movieCopies() {
+		s.addMoviePairs(ctx, out, imdb)
+	}
 	return out
 }
 
@@ -149,6 +164,9 @@ func (s *Service) matchingStreamIDs(ctx context.Context, v view, t target, ids m
 		year, _ = releaseYears(*t.holder.Meta)
 	}
 	imdb, tmdb := ids["Imdb"], ids["Tmdb"]
+	if kind == KindMovie && (s.overridesNow().fields[t.item].TmdbID != nil || validTitleIMDb(id) && imdb != id) {
+		return imdb, tmdb
+	}
 	if (kind != KindMovie && kind != KindSeries) || !v.needsCopy(kind, id, imdb != "", tmdb != "") {
 		return imdb, tmdb
 	}
@@ -156,14 +174,18 @@ func (s *Service) matchingStreamIDs(ctx context.Context, v view, t target, ids m
 	if _, ok := copies.byID[id]; !ok || copies.user != v.user {
 		copies = s.streamCopies(ctx, v, []string{id})
 	}
-	original := titleIDs(kind, year, ids)
+	found := copies.resolve(id, titleIDs(kind, year, ids))
+	return found.ids[0], found.ids[1]
+}
+
+func (copies streamCopies) resolve(id string, original titleIdentity) titleIdentity {
 	found := original
 	for _, candidate := range copies.byID[id] {
 		check := original
 		if check.join(candidate) && !found.join(candidate) {
 			// The catalogs disagree. There is no unique other ID.
-			return imdb, tmdb
+			return original
 		}
 	}
-	return found.ids[0], found.ids[1]
+	return found
 }

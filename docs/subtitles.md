@@ -368,7 +368,13 @@ Two kinds of tracks are offered as files once repackaging has read them whole (s
 
 ## ASS styles and fonts
 
-ASS tracks keep their styles and positions. The fonts the file carries are listed for apps that render ASS.
+Apps that can draw ASS or SSA subtitles themselves keep their normal playback path. Polyfin lists the fonts attached to the video for apps that use them.
+
+If the app needs the selected track drawn on the video, Polyfin uses FFmpeg's `ass` filter for HLS and progressive playback. This uses one [video conversion](transcoding.md#video-conversions-at-once). Turning subtitles off still leaves them off.
+
+- **Supported tracks** include indexed Matroska tracks and separate files identified as ASS or SSA. Polyfin keeps the script's styles, positions and timing, including after a seek. It makes a private copy for the conversion and supplies the available fonts attached to the video.
+- **Missing styles** can occur if only text extracted during an earlier playback is available. Polyfin can draw that text, but the original layout is lost.
+- **Missing subtitles** can mean that the track is unreadable, video conversion is disabled for this account, or FFmpeg lacks the `ass` filter. Check the selected track and conversion permissions. When Polyfin cannot prepare the track, it lets the video play without it.
 
 Fallback fonts, which apps load when a subtitle's own fonts are missing, come from the folder `POLYFIN_FONTS_DIR` names (see [Environment variables](configuration.md#environment-variables)).
 
