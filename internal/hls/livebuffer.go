@@ -369,40 +369,44 @@ func (m *Manager) capBuffers() {
 		return
 	}
 	defer m.capping.Unlock()
-	lives := m.liveList()
-	var total int64
-	for _, l := range lives {
-		if l.mu.TryLock() {
-			total += l.buffer.bytes
-			l.mu.Unlock()
-		}
-	}
 	measure := m.diskFree
 	if measure == nil {
 		measure = diskspace.Measure
 	}
-	if free, _, _, ok := measure(m.dir); ok {
+	free, _, _, measured := measure(m.dir)
+
+	// Count and trim the same buffers. If a channel becomes busy between
+	// the two, its bytes could otherwise cost another channel its rewind.
+	// Keep the locks only for the in-memory pass, never for the disk check.
+	lives := m.liveList()
+	locked := lives[:0]
+	var total int64
+	for _, l := range lives {
+		if l.mu.TryLock() {
+			locked = append(locked, l)
+			total += l.buffer.bytes
+		}
+	}
+	defer func() {
+		for _, l := range locked {
+			l.mu.Unlock()
+		}
+	}()
+	if measured {
 		limit = min(limit, (free+total)/2)
 	}
 	for total > limit {
 		var longest *live
 		var length time.Duration
-		for _, l := range lives {
-			if !l.mu.TryLock() {
-				continue
-			}
+		for _, l := range locked {
 			if d := l.droppable(); d > length {
 				longest, length = l, d
 			}
-			l.mu.Unlock()
 		}
-		if longest == nil || !longest.mu.TryLock() {
+		if longest == nil {
 			return
 		}
-		if longest.droppable() > 0 {
-			total -= longest.dropOldest()
-		}
-		longest.mu.Unlock()
+		total -= longest.dropOldest()
 	}
 }
 

@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.192.0':
+          'Con una cronologia lunga, i filtri di «Continua a guardare» sono più veloci. Le serie nascoste non causano più episodi duplicati tra le pagine. I canali TV in diretta si dividono meglio lo spazio per tornare indietro.',
         '0.191.0':
           'Se la cronologia è lunga, l’elenco degli episodi visti di una serie o di una stagione si carica più velocemente. Lo stesso vale per «Continua a guardare» quando un’app richiede i titoli di una sola libreria.',
         '0.190.0':

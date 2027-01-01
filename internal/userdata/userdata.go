@@ -168,6 +168,9 @@ func (s *Store) entries(ctx context.Context, query string, args ...any) ([]Entry
 	return entries, nil
 }
 
+const resumeOrder = ` FROM user_data WHERE user_id = $1 AND position_ticks > 0
+		ORDER BY last_played_at DESC NULLS LAST, item_id`
+
 // The statements listings run on every request, prepared on each new
 // connection (see database.Listing).
 var (
@@ -178,8 +181,8 @@ var (
 		UNION ALL
 		SELECT season_id, count(*) FILTER (WHERE played), count(*) FILTER (WHERE position_ticks > 0)
 		FROM user_data WHERE user_id = $1 AND season_id = ANY($2) GROUP BY season_id`)
-	resumable = database.Listing("SELECT " + columns + ` FROM user_data WHERE user_id = $1 AND position_ticks > 0
-		ORDER BY last_played_at DESC NULLS LAST, item_id`)
+	resumable     = database.Listing("SELECT " + columns + resumeOrder)
+	resumeIDs     = database.Listing("SELECT item_id" + resumeOrder)
 	watchedSeries = database.Listing(`SELECT series_id, last_played_at FROM (
 			SELECT DISTINCT ON (series_id) series_id, last_played_at, item_id FROM user_data
 			WHERE user_id = $1 AND series_id IS NOT NULL AND last_played_at IS NOT NULL
@@ -252,6 +255,16 @@ func (s *Store) SeriesLastPlayed(ctx context.Context, user accounts.ID, series [
 // first; those never started come last.
 func (s *Store) Resumable(ctx context.Context, user accounts.ID) ([]Entry, error) {
 	return s.entries(ctx, resumable, user)
+}
+
+// ResumeIDs lists only the IDs in Resumable order. A separate Continue
+// Watching row reads the playback details of just the items it returns.
+func (s *Store) ResumeIDs(ctx context.Context, user accounts.ID) ([]accounts.ID, error) {
+	rows, err := s.db.Query(ctx, resumeIDs, user)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[accounts.ID])
 }
 
 // Favorites lists the user's favorite items.
