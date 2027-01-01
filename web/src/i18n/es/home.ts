@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.191.0':
+          'Si tienes un historial largo, la lista de episodios vistos de una serie o temporada se carga más rápido. Lo mismo ocurre con «Seguir viendo» cuando una aplicación solicita los títulos de una sola biblioteca.',
         '0.190.0':
           'Filtrar episodios por edad requiere menos consultas. El diagnóstico de TV compara las versiones enviadas en la ficha y al reproducir. Los canales se pueden volver a asociar aunque otra guía no esté disponible.',
         '0.189.0':

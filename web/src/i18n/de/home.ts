@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.191.0':
+          'Bei einem langen Wiedergabeverlauf lädt die Liste der gesehenen Folgen einer Serie oder Staffel schneller. Das gilt auch für „Weiterschauen“, wenn eine App die Titel einer einzelnen Bibliothek abruft.',
         '0.190.0':
           'Der Altersfilter für Folgen benötigt weniger Datenbankabfragen. Die TV-Diagnose vergleicht die Versionen auf der Detailseite mit denen zur Wiedergabe. Die Senderzuordnung kann fortgesetzt werden, wenn ein anderer Programmführer ausfällt.',
         '0.189.0':

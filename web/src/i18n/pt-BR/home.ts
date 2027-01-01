@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.191.0':
+          'Se o seu histórico for longo, a lista de episódios assistidos de uma série ou temporada carrega mais rápido. O mesmo vale para “Continuar assistindo” quando o aplicativo pede os títulos de uma única biblioteca.',
         '0.190.0':
           'Filtrar episódios por classificação indicativa exige menos consultas. O diagnóstico de TV compara as versões enviadas na ficha e na reprodução. Os canais podem voltar a ser associados mesmo se outro guia estiver indisponível.',
         '0.189.0':
