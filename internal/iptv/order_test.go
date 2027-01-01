@@ -1,10 +1,12 @@
 package iptv
 
 import (
+	"context"
 	"maps"
 	"math"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -63,18 +65,37 @@ func (e env) rowVersions(source accounts.ID, version string) map[string]map[stri
 	return versions
 }
 
+// directImports counts lists copied straight to their destination.
+type directImports struct {
+	statementCounter
+	lists atomic.Int32
+}
+
+func (c *directImports) TraceCopyFromStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceCopyFromStartData) context.Context {
+	switch data.TableName[0] {
+	case "iptv_entries", "iptv_titles", "iptv_episodes":
+		c.lists.Add(1)
+	}
+	return ctx
+}
+
 // A download of the same list writes, or locks, none of the source's
 // entries, line-up, titles or episodes; one that adds an entry between two
 // others and a movie before the others writes their rows alone, in their
 // places.
 func TestDownloadsWriteOnlyWhatChanged(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	imports := &directImports{}
+	e := tracedEnv(t, imports)
 	ctx, shared := t.Context(), addons.Shared()
 	list := newPlaylistServer(t, vodPlaylist)
 	on := true
 	source := must(e.service.Add(ctx, shared, NewSource{Name: "TV", Account: Account{Kind: addons.KindM3U, URL: list.url},
 		Options: &OptionsPatch{Movies: &on, Series: &on}}, false)).ID
+	// Entries, movies, series and episodes are all new to this source.
+	if n := imports.lists.Swap(0); n != 4 {
+		t.Errorf("first import copied %d lists directly, want 4", n)
+	}
 	touched := "xmin::text || ' ' || xmax::text"
 	before := e.rowVersions(source, touched)
 	manifest := func() (version string) {
@@ -109,6 +130,9 @@ func TestDownloadsWriteOnlyWhatChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	written := e.rowVersions(source, "xmin::text")
+	if n := imports.lists.Load(); n != 0 {
+		t.Errorf("refresh copied %d existing lists directly", n)
+	}
 	for table, want := range map[string]int{"iptv_entries": 2, "iptv_categories": 0, "iptv_lineup": 1, "iptv_streams": 1, "iptv_titles": 1,
 		"iptv_episodes": 0} {
 		var rows []string
@@ -128,5 +152,44 @@ func TestDownloadsWriteOnlyWhatChanged(t *testing.T) {
 	names := must(pgx.CollectRows(rows, pgx.RowTo[string]))
 	if !slices.Equal(names, []string{"Pim Movie", "Lumo Movie", "Quill Story", "Tac Cartoon"}) {
 		t.Errorf("movies in order: %q", names)
+	}
+}
+
+// Two providers can use the same channel, movie and episode keys. Updating
+// stream addresses for one must leave the other's rows untouched.
+func TestStreamAddressChangesStayWithTheirSource(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, shared := t.Context(), addons.Shared()
+	add := func(name string, list *playlistServer) accounts.ID {
+		on := true
+		return must(e.service.Add(ctx, shared, NewSource{Name: name, Account: Account{Kind: addons.KindM3U, URL: list.url},
+			Options: &OptionsPatch{Movies: &on, Series: &on}}, false)).ID
+	}
+	list := newPlaylistServer(t, vodPlaylist)
+	source := add("TV", list)
+	other := add("Other", newPlaylistServer(t, vodPlaylist))
+	const version = "xmin::text || ' ' || xmax::text"
+	before := e.rowVersions(other, version)
+	list.set(strings.ReplaceAll(vodPlaylist, "https://tv.example/", "https://edge.example/"), 0)
+	if err := e.service.Refresh(ctx, shared, source, false); err != nil {
+		t.Fatal(err)
+	}
+	after := e.rowVersions(other, version)
+	for table, path := range map[string]string{
+		"iptv_entries":  "live/user/pass/1.ts",
+		"iptv_titles":   "movie/user/pass/7001.mkv",
+		"iptv_episodes": "series/user/pass/9001.mkv",
+	} {
+		var updated bool
+		if err := e.service.db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+table+" WHERE addon_id=$1 AND url=$2)", source, "https://edge.example/"+path).Scan(&updated); err != nil {
+			t.Fatal(err)
+		}
+		if !updated {
+			t.Errorf("%s: missing new address for %s", table, path)
+		}
+		if len(before[table]) == 0 || !maps.Equal(before[table], after[table]) {
+			t.Errorf("%s: changed or locked the other source", table)
+		}
 	}
 }

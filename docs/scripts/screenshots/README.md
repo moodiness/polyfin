@@ -1,4 +1,4 @@
-# Admin app screenshots and sweep
+# Admin app screenshots and browser checks
 
 Two tools run against the same demo Polyfin, with a fixed dataset:
 
@@ -6,6 +6,8 @@ Two tools run against the same demo Polyfin, with a fixed dataset:
 - **`sweep.mjs`** visits every page of the admin app and fails on what overflows, logs an error or fails an accessibility check (see [The sweep](#the-sweep)). CI runs it on each pull request.
 
 Each starts the demo, works in a local Chrome, then stops everything and drops its database. `stage.mjs` starts and fills the demo for both; `demo.mjs` serves its addons, IPTV list, Xtream account and logos.
+
+`first-run.mjs` covers the pages before the demo has an account. It creates an administrator in Chrome and makes an encrypted backup. In a separate browser session, it uploads the backup to another new server, tries a wrong passphrase, rotates the viewport, retries and signs in after the restart. It checks the recovered server name and removes both temporary databases and data folders on exit.
 
 ## What it needs
 
@@ -36,6 +38,13 @@ The sweep runs the same way, from the same build:
 
 ```sh
 node docs/scripts/screenshots/sweep.mjs \
+  --database-url postgresql://polyfin:password@127.0.0.1:5432/postgres
+```
+
+For the first-run check, put `pg_dump` and `pg_restore` for the server's PostgreSQL version on `PATH`. Use a disposable PostgreSQL instance where the test user can create databases. CI runs this check in the same job as the sweep.
+
+```sh
+node docs/scripts/screenshots/first-run.mjs \
   --database-url postgresql://polyfin:password@127.0.0.1:5432/postgres
 ```
 
@@ -132,5 +141,5 @@ Each shot is a `shot('<name>', …)` step of `take.mjs`. It opens a page, brings
   - **Text:** text runs out of the nearest box that frames it (a border, a background or its own overflow), or is cut off by it, unless it ends with an ellipsis or a line clamp, or the box scrolls. What only screen readers read is left out.
   - **Console:** any error, but those expected: the 401 of the session check signed out, the 404 of an invite that does not exist, and the 404 of Statistics' file in the step that answers it so.
   - **Save:** after the change, the dock's Save lies inside its card, and a click at its centre lands on it, not on what paints over it.
-  - **Accessibility:** a serious or critical violation of axe-core's rules, run on the settled page. `axeAllowed` in `sweep.mjs` lists those accepted, each with its reason; keep it short. It has one: the contrast of a disabled setting's name, value and explanation (`data-inactive` on its row), dimmed as an inactive control, which WCAG exempts. A link or a button in that row is never accepted.
+  - **Accessibility** checks run axe-core on each settled page. Every serious or critical violation fails the sweep, including low contrast on the explanations next to disabled settings.
 - **Report:** the findings, by page and case, then an exit code of 1. With `--shots`, a screenshot of each page with a finding. The log also counts axe's violations by rule and impact, the moderate and minor ones and those accepted included.

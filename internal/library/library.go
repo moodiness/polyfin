@@ -3966,7 +3966,17 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 	sources := standInCatalogs(v, catalogKinds, true, func(entry installed, catalog stremio.Catalog) (source, bool) {
 		return source{addon: entry, catalog: catalog, search: term, first: true}, searchable(catalog)
 	})
-	titles, incomplete := s.searched(ctx, v, sources, limit, func() bool {
+	// A video catalog also lists folders. Only the descriptions tell
+	// which entries play directly, so apply the requested limit after
+	// shaping the first page, still bounded by searchLimit.
+	videos := limit > 0 && len(kinds) == 1 && kinds[0] == KindVideo
+	need := limit
+	var deadline time.Time
+	if videos {
+		need = searchLimit
+		deadline = time.Now().Add(min(s.searchPatience, s.searchBound))
+	}
+	titles, incomplete, pending := s.searched(ctx, v, sources, need, videos, func() bool {
 		<-storing
 		return len(stored) > 0
 	})
@@ -3977,6 +3987,40 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 	if storedErr != nil {
 		return nil, false, storedErr
 	}
+	items, err := s.searchItems(ctx, v, term, kinds, limit, need, options, titles, stored)
+	if err != nil || len(items) != 0 || pending == nil {
+		return items, incomplete, err
+	}
+
+	// The web player drops its Videos section when the search finds
+	// only folders. A folder starts the grace and a catalog with no
+	// matches starts the empty wait. Give the requests already in
+	// flight up to searchPatience in total to find a video.
+	wait, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	for {
+		select {
+		case <-wait.Done():
+			return nil, true, ctx.Err()
+		case page, ok := <-pending:
+			if !ok || wait.Err() != nil {
+				return nil, true, ctx.Err()
+			}
+			late := s.interleave([]source{page.src}, [][]stremio.Meta{page.metas})
+			items, err = s.searchItems(wait, v, term, kinds, limit, need, options, late, nil)
+			if err != nil && wait.Err() != nil {
+				return nil, true, ctx.Err()
+			}
+			if err != nil || len(items) > 0 {
+				return items, true, err
+			}
+		}
+	}
+}
+
+// searchItems ranks and describes a batch of search hits. The description
+// can turn a candidate into a folder, which a video search leaves out.
+func (s *Service) searchItems(ctx context.Context, v view, term string, kinds []Kind, limit, need int, options searchOptions, titles []listed, stored []record) ([]Item, error) {
 	t := newSearchTerm(term)
 	// Sorting positions avoids copying whole descriptions and manifests.
 	// Keep the match of the listed name even if the viewer sees a translation.
@@ -3985,12 +4029,12 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 		order[i] = i
 	}
 	ranks := ranked(order, func(i int) match { return t.match(titles[i].meta.Name) })
-	if len(order) > limit && !options.copies {
+	if len(order) > need && !options.copies {
 		// Different catalogs may have supplied different IDs for one of
 		// the first hits. Keep the evidence before applying a small limit.
-		order, ranks = s.searchWindow(titles, order, ranks, limit)
+		order, ranks = s.searchWindow(titles, order, ranks, need)
 	} else {
-		order = order[:min(len(order), limit)]
+		order = order[:min(len(order), need)]
 	}
 	size := len(order) + len(stored)
 	found := make([]Item, 0, size)
@@ -4010,7 +4054,12 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 		found, listed = append(found, item), append(listed, r)
 		hits = append(hits, hit{&title.src.addon, ranks[i]})
 	}
-	s.shapeOthers(ctx, v, found, listed)
+	if need > limit && len(found) > limit {
+		n := s.shapeSearchVideos(ctx, v, found, listed, limit)
+		found, listed = found[:n], listed[:n]
+	} else {
+		s.shapeOthers(ctx, v, found, listed)
+	}
 	// Compact in place before appending the titles found in the database.
 	items, records := found[:0], listed[:0]
 	matches := make([]match, 0, size)
@@ -4057,7 +4106,33 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 	for _, i := range order[:min(len(order), limit)] {
 		result = append(result, items[i])
 	}
-	return result, incomplete, errors.Join(s.save(ctx, records), s.saveNew(ctx, translated))
+	return result, errors.Join(s.save(ctx, records), s.saveNew(ctx, translated))
+}
+
+// shapeSearchVideos describes just enough of a video search to fill a
+// small page. Only go beyond the requested page if it held folders.
+// All the batches share one deadline, as a single listing would.
+func (s *Service) shapeSearchVideos(ctx context.Context, v view, items []Item, records []record, limit int) int {
+	ctx, cancel := context.WithTimeout(ctx, shapeWait)
+	defer cancel()
+	start, end := 0, limit
+	for {
+		s.shapeOthers(ctx, v, items[start:end], records[start:end])
+		for _, item := range items[start:end] {
+			if item.Kind == KindVideo {
+				limit--
+			}
+		}
+		if limit <= 0 || end == len(items) || ctx.Err() != nil {
+			return end
+		}
+		start, end = end, min(len(items), end+max(limit, shapeLookups))
+	}
+}
+
+type lateVideoPage struct {
+	src   source
+	metas []stremio.Meta
 }
 
 // searched reads the first page of each search catalog, together, and
@@ -4076,7 +4151,8 @@ func (s *Service) search(ctx context.Context, v view, term string, kinds []Kind,
 // the deadline as an addon's search would, one that found none starts
 // none. A search that only the kept titles answered before its patience
 // leaves no addon out: the addons are merely slower than the database.
-func (s *Service) searched(ctx context.Context, v view, sources []source, need int, stored func() bool) ([]listed, bool) {
+func (s *Service) searched(ctx context.Context, v view, sources []source, need int, videos bool, stored func() bool) ([]listed, bool, <-chan lateVideoPage) {
+	var pending chan lateVideoPage
 	expected := len(sources)
 	sources = slices.DeleteFunc(slices.Clone(sources), s.skipsSearch)
 	lists := make([][]stremio.Meta, len(sources))
@@ -4130,6 +4206,9 @@ func (s *Service) searched(ctx context.Context, v view, sources []source, need i
 			}
 			mu.Lock()
 			lists[i], answered[i], succeeded[i] = metas, true, err == nil
+			if pending != nil && err == nil && len(metas) > 0 {
+				pending <- lateVideoPage{src, metas}
+			}
 			mu.Unlock()
 			switch {
 			case titles == 0:
@@ -4178,10 +4257,19 @@ func (s *Service) searched(ctx context.Context, v view, sources []source, need i
 			result = append(result, l)
 		}
 	}
-	// Snapshot the same answers as the titles above. A late reply can
-	// supply the next request, but cannot change this one's status.
+	// Snapshot the same answers as the titles above. A later video page
+	// can fill an empty result, but the snapshot is still incomplete.
 	incomplete := len(sources) != expected || slices.Contains(succeeded, false)
-	return result, incomplete
+	// Install the channel under the same lock as the snapshot. Each
+	// outstanding worker can send once, even if the caller is done.
+	if videos && !finished && !late && ctx.Err() == nil && slices.Contains(answered, false) {
+		pending = make(chan lateVideoPage, len(sources))
+		go func() {
+			all.Wait()
+			close(pending)
+		}()
+	}
+	return result, incomplete, pending
 }
 
 // done is closed once group is done.

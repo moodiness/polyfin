@@ -81,5 +81,6 @@ mv "$app" "$stage/dmg/"
 ln -s /Applications "$stage/dmg/Applications"
 dmg="$OUT/Polyfin-Desktop-$VERSION-macos-$arch.dmg"
 rm -f "$dmg"
-hdiutil create -quiet -volname Polyfin -srcfolder "$stage/dmg" -fs HFS+ -format ULFO "$dmg"
+# Keep hdiutil's diagnostics in the build log, and only the path on stdout.
+hdiutil create -volname Polyfin -srcfolder "$stage/dmg" -fs HFS+ -format ULFO "$dmg" >&2
 echo "$dmg"

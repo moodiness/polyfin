@@ -3,6 +3,7 @@ package library
 import (
 	"context"
 	"math"
+	"slices"
 	"sync"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -109,69 +110,60 @@ func studioPlain(l library) bool {
 	return ok && !l.mixed && !l.addon.addon.HasMusic()
 }
 
-// studioTitles returns the movies and series of the first CreditsPassMost
-// titles of library l, as its pages list them (see above), and why the
-// listing stopped, with the titles listed before.
-func (s *Service) studioTitles(ctx context.Context, v view, user accounts.User, l library) ([]Item, error) {
-	if !studioPlain(l) {
-		return s.studioChildren(ctx, user, l)
-	}
-	src := l.catalogSource()
-	read := catalogWindow(func(start, count int) ([]stremio.Meta, int, error) { return s.window(ctx, v, src, start, count) })
-	if !v.narrows() {
-		read = s.studioPrefix(ctx, v, src, withinMax(0, CreditsPassMost, l.maxItems), read)
-	}
-	var items []Item
-	for start := 0; start < CreditsPassMost; {
-		metas, total, err := read(start, withinMax(start, min(movieIDsPage, CreditsPassMost-start), l.maxItems))
-		if cutShort(err, len(metas)) {
-			s.logger.Debug("A listing ends at a catalog page the addon could not give", "catalog", src.catalog.ID, "error", err)
-		} else if err != nil {
-			return items, err
-		}
-		listed := make([]Item, 0, len(metas))
-		records := make([]record, 0, len(metas))
-		for _, meta := range metas {
-			if item, r, err := s.titleItem(l.addon, l.catalog, meta, l.item.ID, v.country); err == nil {
-				listed, records = append(listed, item), append(records, r)
-			}
-		}
-		s.shapeOthers(ctx, v, listed, records)
-		result := page(listed, start, totalWithinMax(total, l.maxItems))
-		for _, item := range listed {
-			if item.Kind == KindMovie || item.Kind == KindSeries {
-				items = append(items, item)
-			}
-		}
-		start += len(listed)
-		if len(listed) == 0 || !result.More && start >= result.Total {
-			break
-		}
-	}
-	return items, nil
+// A studio listing only needs these fields once the page has been
+// shaped. It can reuse the page for the next hundred titles.
+type studioTitle struct {
+	ID          accounts.ID
+	Kind        Kind
+	ProviderIDs map[string]string
 }
 
-// studioChildren returns the movies and series of the first
-// CreditsPassMost titles of library l, listed by Children, and why the
-// listing stopped, with the titles listed before.
-func (s *Service) studioChildren(ctx context.Context, user accounts.User, l library) ([]Item, error) {
-	var items []Item
+// studioTitles passes along the first CreditsPassMost titles of l, one
+// page at a time. The page is valid only until collect returns.
+func (s *Service) studioTitles(ctx context.Context, v view, user accounts.User, l library, collect func([]Item)) error {
+	var read catalogWindow
+	if studioPlain(l) {
+		src := l.catalogSource()
+		read = func(start, count int) ([]stremio.Meta, int, error) { return s.window(ctx, v, src, start, count) }
+		if !v.narrows() {
+			read = s.studioPrefix(ctx, v, src, withinMax(0, CreditsPassMost, l.maxItems), read)
+		}
+	}
+	var listed []Item
+	var records []record
 	for start := 0; start < CreditsPassMost; {
-		page, err := s.Children(ctx, user, l.item.ID, start, min(movieIDsPage, CreditsPassMost-start), "")
-		if err != nil {
-			return items, err
-		}
-		for _, item := range page.Items {
-			if item.Kind == KindMovie || item.Kind == KindSeries {
-				items = append(items, item)
+		count := min(movieIDsPage, CreditsPassMost-start)
+		var result Page
+		if read == nil {
+			var err error
+			result, err = s.Children(ctx, user, l.item.ID, start, count, "")
+			if err != nil {
+				return err
 			}
+		} else {
+			metas, total, err := read(start, withinMax(start, count, l.maxItems))
+			if cutShort(err, len(metas)) {
+				s.logger.Debug("A listing ends at a catalog page the addon could not give", "catalog", l.catalog.ID, "error", err)
+			} else if err != nil {
+				return err
+			}
+			listed = slices.Grow(listed[:0], len(metas))
+			records = slices.Grow(records[:0], len(metas))
+			for _, meta := range metas {
+				if item, r, err := s.titleItem(l.addon, l.catalog, meta, l.item.ID, v.country); err == nil {
+					listed, records = append(listed, item), append(records, r)
+				}
+			}
+			s.shapeOthers(ctx, v, listed, records)
+			result = page(listed, start, totalWithinMax(total, l.maxItems))
 		}
-		start += len(page.Items)
-		if len(page.Items) == 0 || !page.More && start >= page.Total {
+		collect(result.Items)
+		start += len(result.Items)
+		if len(result.Items) == 0 || !result.More && start >= result.Total {
 			break
 		}
 	}
-	return items, nil
+	return nil
 }
 
 // studioPrefix reads the first n titles of src's catalog at once (see

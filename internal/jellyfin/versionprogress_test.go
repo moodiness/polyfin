@@ -397,9 +397,19 @@ func TestAPickedVersionStartsWhileAnotherAddonIsPending(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the selected file waited for the other addon")
 	}
+	h.readStart(t, "")
+	slow.answer()
+	h.reaches(t, VersionProgress{Pending: 0, Count: 4, Known: 4}, "First", "First", "Slow", "Slow")
+	if first.asked.Load() != 1 || slow.asked.Load() != 1 {
+		t.Fatal("opening the chosen file repeated a stream request")
+	}
+}
+
+func (h heldSetup) readStart(t *testing.T, params string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	r, _ := http.NewRequestWithContext(ctx, http.MethodGet, h.url+"/Videos/"+h.movie+"/stream?static=true", nil)
+	r, _ := http.NewRequestWithContext(ctx, http.MethodGet, h.url+"/Videos/"+h.movie+"/stream?static=true"+params, nil)
 	r.Header.Set("Authorization", app("tv", h.token))
 	r.Header.Set("Range", "bytes=0-3")
 	response, err := testClient.Do(r)
@@ -411,11 +421,6 @@ func TestAPickedVersionStartsWhileAnotherAddonIsPending(t *testing.T) {
 	if err != nil || response.StatusCode != http.StatusPartialContent || string(body) != "\x1a\x45\xdf\xa3" {
 		t.Fatalf("file: %d, %d bytes, %v", response.StatusCode, len(body), err)
 	}
-	slow.answer()
-	h.reaches(t, VersionProgress{Pending: 0, Count: 4, Known: 4}, "First", "First", "Slow", "Slow")
-	if first.asked.Load() != 1 || slow.asked.Load() != 1 {
-		t.Fatal("opening the chosen file repeated a stream request")
-	}
 }
 
 // A player can name a file from its last menu while the server is
@@ -424,7 +429,7 @@ func TestAPickedVersionStartsWhileAnotherAddonIsPending(t *testing.T) {
 func TestAPickedVersionStartsAsItsAddonAnswers(t *testing.T) {
 	t.Parallel()
 	first, slow := newScriptedAddon(t, "First"), newScriptedAddon(t, "Slow")
-	h := heldOn(t, newProbingServer(t, 10, newFakeProbe(t, true).path), first.url, slow.url)
+	h := heldOn(t, newProbingServer(t, 10, newFakeProbe(t, true).path), slow.url, first.url)
 	h.library.SetPlayGrace(time.Minute)
 	first.replies <- 4
 	slow.replies <- 8
@@ -432,7 +437,10 @@ func TestAPickedVersionStartsAsItsAddonAnswers(t *testing.T) {
 		return h.progress(t) == (VersionProgress{Known: 12, Count: 12})
 	})
 	menu := h.sources(t)
-	picked := menu[2].ETag
+	// The first file of the faster addon leads only the partial menu.
+	// The title's identifier will stand for a different file once all
+	// the answers are in.
+	picked := menu[8].ETag
 	broken := newHeldAddon(t, "Broken", true)
 	if _, err := h.addons.Install(t.Context(), addons.Shared(), broken.url, false); err != nil {
 		t.Fatal(err)
@@ -451,6 +459,10 @@ func TestAPickedVersionStartsAsItsAddonAnswers(t *testing.T) {
 		if a.err != nil || a.status != http.StatusOK || len(a.info.MediaSources) != 1 || a.info.MediaSources[0].ETag != picked {
 			t.Fatalf("PlaybackInfo: %d %v %q, got %d versions", a.status, a.err, a.code, len(a.info.MediaSources))
 		}
+		if a.info.MediaSources[0].Id != picked || a.info.PlaySessionId == "" {
+			t.Fatal("the response must identify the file and its play session while the menu is incomplete")
+		}
+		h.readStart(t, "&mediaSourceId="+a.info.MediaSources[0].Id+"&playSessionId="+a.info.PlaySessionId)
 	case <-time.After(5 * time.Second):
 		slow.replies <- 8
 		t.Fatal("the selected file waited for another addon after its own answered")

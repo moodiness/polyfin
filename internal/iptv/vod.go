@@ -407,7 +407,7 @@ func storeTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string,
 	}
 	if err := writeChanged(ctx, tx, "iptv_titles", 3, []string{"addon_id", "type", "key", "position", "name", "category", "poster", "year", "rating",
 		"added", "extension", "quality", "tmdb", "imdb", "url", "headers", "listing", "version", "search", "match_name", "language", "low_quality"},
-		rows, "t.addon_id = $1 AND t.type = $2", source, typ); err != nil {
+		rows, len(stored), "t.addon_id = $1 AND t.type = $2", source, typ); err != nil {
 		return err
 	}
 	if typ == typeSeries {
@@ -432,7 +432,7 @@ func storeTitles(ctx context.Context, tx pgx.Tx, source accounts.ID, typ string,
 			episodeRows = append(episodeRows, []any{source, e.series, e.key, positions[i], e.season, e.episode, e.name, e.quality, e.url, headers})
 		}
 		if err := writeChanged(ctx, tx, "iptv_episodes", 3, []string{"addon_id", "series_key", "key", "position", "season", "episode", "name", "quality",
-			"url", "headers"}, episodeRows, "t.addon_id = $1", source); err != nil {
+			"url", "headers"}, episodeRows, len(stored), "t.addon_id = $1", source); err != nil {
 			return err
 		}
 	}

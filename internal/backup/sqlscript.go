@@ -144,28 +144,32 @@ func unquoteName(name string) string {
 // copyData is the data of the COPY block being read, as COPY reads it: its
 // lines up to `\.`, which it leaves out.
 type copyData struct {
-	s    *script
-	line []byte
-	end  bool
+	s         *script
+	chunk     []byte
+	continued bool
+	end       bool
 }
 
 func (c *copyData) Read(p []byte) (int, error) {
-	for len(c.line) == 0 {
+	if len(c.chunk) == 0 {
 		if c.end {
 			return 0, io.EOF
 		}
-		line, err := c.s.r.ReadBytes('\n')
-		if err != nil {
+		// A single row can hold tens of MiB of hex-encoded subtitles.
+		// Drain each slice before the next read reuses the buffer.
+		chunk, err := c.s.r.ReadSlice('\n')
+		if err != nil && err != bufio.ErrBufferFull {
 			return 0, fmt.Errorf("%w: a COPY block ends early", errScript)
 		}
-		if string(line) == "\\.\n" || string(line) == "\\.\r\n" {
+		if !c.continued && (string(chunk) == "\\.\n" || string(chunk) == "\\.\r\n") {
 			c.end = true
 			return 0, io.EOF
 		}
-		c.line = line
+		c.continued = err == bufio.ErrBufferFull
+		c.chunk = chunk
 	}
-	n := copy(p, c.line)
-	c.line = c.line[n:]
+	n := copy(p, c.chunk)
+	c.chunk = c.chunk[n:]
 	return n, nil
 }
 

@@ -44,7 +44,7 @@ func (h *Handler) listRowAhead(ctx context.Context, user accounts.User, items []
 	for place, item := range items[:min(len(items), cache.Budget(rowAheadTitles))] {
 		switch item.Kind {
 		case library.KindMovie, library.KindEpisode:
-			titles = append(titles, library.RowTitle{ID: item.ID, Place: place})
+			titles = append(titles, library.RowTitle{ID: item.ID, SeriesID: item.SeriesID, Place: place})
 		case library.KindSeries:
 			series = append(series, library.RowTitle{ID: item.ID, Place: place})
 		}
@@ -131,7 +131,7 @@ func (h *Handler) seriesStarts(ctx context.Context, user accounts.User, series [
 	var starts []library.RowTitle
 	for _, s := range series {
 		if episodes := listed[s.ID]; len(episodes) > 0 {
-			starts = append(starts, library.RowTitle{ID: episodes[0].ID, Place: s.Place})
+			starts = append(starts, library.RowTitle{ID: episodes[0].ID, SeriesID: s.ID, Place: s.Place})
 		}
 	}
 	return starts

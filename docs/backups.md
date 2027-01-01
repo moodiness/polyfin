@@ -207,7 +207,7 @@ So backups must be on, into a folder with room for the backup.
   - an hour after it was checked, if the restore was not started;
   - as soon as a restore started past that hour fails;
   - at Polyfin's next start, if it stopped meanwhile.
-- **`pg_restore`:** a restore needs `pg_restore` 18, which the Docker image includes. Without it, **Restore** says so.
+- A restore needs `pg_restore` with support for the archive's format and compression. The Docker image includes the PostgreSQL 19 client tools. Polyfin Desktop ships with PostgreSQL 18 tools. If you made a backup with a different set of tools, use **Test restore** on the destination server before switching to it.
 
 ### Testing a restore
 

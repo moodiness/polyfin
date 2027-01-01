@@ -7,6 +7,7 @@ package recordings
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -107,7 +108,7 @@ type Options struct {
 
 func (o Options) valid() bool {
 	return o.PrePadding >= 0 && o.PrePadding <= MaxPadding && o.PostPadding >= 0 && o.PostPadding <= MaxPadding &&
-		slices.Contains(KeepUntil, o.KeepUntil)
+		o.Priority >= math.MinInt32 && o.Priority <= math.MaxInt32 && slices.Contains(KeepUntil, o.KeepUntil)
 }
 
 // Timer records one programme.
@@ -252,29 +253,23 @@ func (s *Service) CreateTimer(ctx context.Context, user accounts.ID, p Programme
 	if !o.valid() || p.Name == "" || !p.End.After(p.Start) {
 		return Timer{}, ErrInvalid
 	}
-	var t Timer
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if p.Program != nil {
-			existing, err := scanTimer(tx.QueryRow(ctx, "SELECT "+timerColumns+" FROM live_timers WHERE program_id = $1 FOR UPDATE", *p.Program))
-			switch {
-			case err == nil && (existing.Status == StatusCancelled || existing.Status == StatusCompleted):
-				t, err = scanTimer(tx.QueryRow(ctx, "UPDATE live_timers SET status = 'New', is_manual = true WHERE id = $1 RETURNING "+timerColumns, existing.ID))
-				return err
-			case err == nil:
-				return ErrScheduled
-			case !errors.Is(err, ErrNotFound):
-				return err
-			}
-		}
-		var err error
-		t, err = scanTimer(tx.QueryRow(ctx, `INSERT INTO live_timers (user_id, channel_id, program_id, name, overview, genres, rating, image,
-				start_at, end_at, season, episode, episode_title, pre_padding, post_padding, keep_until, priority)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING `+timerColumns,
-			user, p.Channel, p.Program, p.Name, p.Overview, nonNil(p.Genres), p.Rating, p.Image, p.Start, p.End, p.Season, p.Episode,
-			p.EpisodeTitle, o.PrePadding, o.PostPadding, o.KeepUntil, o.Priority))
-		return err
-	})
-	if uniqueViolation(err) {
+	// A guide can revise an airing without changing its identifier.
+	// Claim it with the current details and options in one statement.
+	// A request by another user must not belong to the previous series.
+	t, err := scanTimer(s.db.QueryRow(ctx, `INSERT INTO live_timers (user_id, channel_id, program_id, name, overview, genres, rating, image,
+			start_at, end_at, season, episode, episode_title, pre_padding, post_padding, keep_until, priority)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+		ON CONFLICT (program_id) DO UPDATE SET
+			series_timer_id = CASE WHEN live_timers.user_id = excluded.user_id THEN live_timers.series_timer_id END,
+			user_id = excluded.user_id, channel_id = excluded.channel_id, name = excluded.name, overview = excluded.overview,
+			genres = excluded.genres, rating = excluded.rating, image = excluded.image, start_at = excluded.start_at,
+			end_at = excluded.end_at, season = excluded.season, episode = excluded.episode, episode_title = excluded.episode_title,
+			pre_padding = excluded.pre_padding, post_padding = excluded.post_padding, keep_until = excluded.keep_until,
+			priority = excluded.priority, status = 'New', is_manual = true, created_at = excluded.created_at
+		WHERE live_timers.status IN ('Cancelled', 'Completed') RETURNING `+timerColumns,
+		user, p.Channel, p.Program, p.Name, p.Overview, nonNil(p.Genres), p.Rating, p.Image, p.Start, p.End, p.Season, p.Episode,
+		p.EpisodeTitle, o.PrePadding, o.PostPadding, o.KeepUntil, o.Priority))
+	if errors.Is(err, ErrNotFound) {
 		err = ErrScheduled
 	}
 	if err == nil {
@@ -532,11 +527,6 @@ func nonNil(values []string) []string {
 		return []string{}
 	}
 	return values
-}
-
-func uniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
 // Allows reports whether user's parental control and blocked genres let

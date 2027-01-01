@@ -311,6 +311,30 @@ func TestTitlesListedAheadAreAskedAfterOtherWork(t *testing.T) {
 	}
 }
 
+// The request may finish before either worker starts. The workers share
+// raw rows, never their cancellations or an expired record.
+func TestSharedRowReadsExpireAndKeepWorkersIndependent(t *testing.T) {
+	t.Parallel()
+	e := repliedEnv(t, nil)
+	request, finish := context.WithCancel(t.Context())
+	row := SharedRow(request, []RowTitle{{ID: e.movie}})
+	finish()
+	first, cancel := context.WithCancel(row)
+	defer cancel()
+	if !isPreloaded(e.service.withRowRecords(first), e.movie) {
+		t.Fatal("the first worker could not read the row after the request ended")
+	}
+	cancel()
+	second := e.service.withRowRecords(row)
+	if second.Err() != nil || !isPreloaded(second, e.movie) {
+		t.Fatalf("the second worker lost its row: %v", second.Err())
+	}
+	e.wait(viewReuse)
+	if isPreloaded(e.service.withRowRecords(row), e.movie) {
+		t.Fatal("a delayed worker reused an expired record")
+	}
+}
+
 // A title listed ahead is asked of its addon once: not again while its
 // list is fresh, in memory or, after a restart, in the database, nor
 // while the addon's server pauses after a refusal for its rate.

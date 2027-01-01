@@ -6,10 +6,12 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/moodiness/polyfin/internal/accounts"
@@ -35,6 +37,8 @@ type Device struct {
 	Profile   string
 	FirstSeen time.Time
 	LastSeen  time.Time
+	// revision identifies the device settings read for a request.
+	revision uint64
 }
 
 // BuiltinPrefix starts Device.Profile for a built-in profile.
@@ -95,6 +99,9 @@ type store struct {
 	db *pgxpool.Pool
 	// kept are the devices read or written lately, by address.
 	kept *cache.Cache[string, keptDevice]
+	// A sighting begun before an update may reach the cache after it.
+	// Its revision then no longer matches, even on a cache hit.
+	revision atomic.Uint64
 	// mu guards room, the devices seen for the first time that may be
 	// recorded now, as counted at refilled.
 	mu       sync.Mutex
@@ -115,10 +122,11 @@ func newStore(db *pgxpool.Pool) *store {
 
 const deviceColumns = "id, address, name, manufacturer, model, user_agent, client_info, user_id, blocked, profile, first_seen, last_seen"
 
-func scanDevice(row pgx.Row) (Device, error) {
+func scanDevice(row pgx.Row, extra ...any) (Device, error) {
 	var d Device
-	err := row.Scan(&d.ID, &d.Address, &d.Name, &d.Manufacturer, &d.Model, &d.UserAgent, &d.ClientInfo, &d.User, &d.Blocked, &d.Profile,
-		&d.FirstSeen, &d.LastSeen)
+	fields := []any{&d.ID, &d.Address, &d.Name, &d.Manufacturer, &d.Model, &d.UserAgent, &d.ClientInfo, &d.User, &d.Blocked, &d.Profile,
+		&d.FirstSeen, &d.LastSeen}
+	err := row.Scan(append(fields, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return d, ErrNotFound
 	}
@@ -149,8 +157,9 @@ func clip(text string, max int) string {
 func (s *store) seen(ctx context.Context, sighting Sighting, newUser *accounts.ID, now time.Time) (Device, error) {
 	sighting.Name, sighting.Manufacturer, sighting.Model = clip(sighting.Name, 256), clip(sighting.Manufacturer, 256), clip(sighting.Model, 256)
 	sighting.UserAgent, sighting.ClientInfo = clip(sighting.UserAgent, 512), clip(sighting.ClientInfo, 512)
+	revision := s.revision.Load()
 	known, ok := s.kept.Get(sighting.Address)
-	if ok && now.Sub(known.written) < lastSeenEvery &&
+	if ok && known.device.revision == revision && now.Sub(known.written) < lastSeenEvery &&
 		(sighting.Name == "" || sighting.Name == known.device.Name) && (sighting.Model == "" || sighting.Model == known.device.Model) &&
 		(sighting.Manufacturer == "" || sighting.Manufacturer == known.device.Manufacturer) &&
 		(sighting.UserAgent == "" || sighting.UserAgent == known.device.UserAgent) &&
@@ -174,6 +183,7 @@ func (s *store) seen(ctx context.Context, sighting Sighting, newUser *accounts.I
 	if err != nil {
 		return Device{}, err
 	}
+	device.revision = revision
 	s.kept.Put(device.Address, keptDevice{device: device, written: now})
 	return device, nil
 }
@@ -233,6 +243,7 @@ func (s *store) takeRoom(now time.Time) bool {
 
 // forget drops what is kept of the devices, which an update changed.
 func (s *store) forget() {
+	s.revision.Add(1)
 	s.kept.DeleteFunc(func(string, keptDevice) bool { return true })
 }
 
@@ -287,39 +298,36 @@ type DeviceChanges struct {
 	Profile *string
 }
 
-// update changes a device.
-func (s *store) update(ctx context.Context, id accounts.ID, changes DeviceChanges) (Device, error) {
+// update changes a device and returns the previous viewer when the
+// device can no longer play for them.
+func (s *store) update(ctx context.Context, id accounts.ID, changes DeviceChanges) (Device, *accounts.ID, error) {
 	if changes.Profile != nil && *changes.Profile != "" {
 		if _, err := s.profileOf(ctx, *changes.Profile); err != nil {
-			return Device{}, err
+			return Device{}, nil, err
 		}
 	}
-	device, err := s.device(ctx, id)
-	if err != nil {
-		return Device{}, err
-	}
+	// Leave omitted fields to PostgreSQL. If another change holds the
+	// row, both those fields and the viewer to stop must come from the
+	// row as it stands after that change.
+	var user, previous *accounts.ID
 	if changes.User != nil {
-		device.User = *changes.User
+		user = *changes.User
 	}
-	if changes.Blocked != nil {
-		device.Blocked = *changes.Blocked
+	device, err := scanDevice(s.db.QueryRow(ctx, `
+		UPDATE dlna_devices SET
+			user_id = CASE WHEN $2 THEN $3 ELSE user_id END,
+			blocked = COALESCE($4, blocked), profile = COALESCE($5, profile)
+		WHERE id = $1 RETURNING `+deviceColumns+`,
+			CASE WHEN NOT old.blocked AND (blocked OR old.user_id IS DISTINCT FROM user_id) THEN old.user_id END`,
+		id, changes.User != nil, user, changes.Blocked, changes.Profile), &previous)
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" {
+		return Device{}, nil, ErrUnknownUser
 	}
-	if changes.Profile != nil {
-		device.Profile = *changes.Profile
+	if err != nil {
+		return Device{}, nil, err
 	}
-	if device.User != nil {
-		var exists bool
-		if err := s.db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)", *device.User).Scan(&exists); err != nil {
-			return Device{}, err
-		}
-		if !exists {
-			return Device{}, ErrUnknownUser
-		}
-	}
-	device, err = scanDevice(s.db.QueryRow(ctx, "UPDATE dlna_devices SET user_id = $2, blocked = $3, profile = $4 WHERE id = $1 RETURNING "+
-		deviceColumns, id, device.User, device.Blocked, device.Profile))
 	s.forget()
-	return device, err
+	return device, previous, nil
 }
 
 // remove forgets a device: seen again, it is new.

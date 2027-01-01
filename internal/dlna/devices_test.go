@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/testdb"
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
 )
 
@@ -29,6 +30,50 @@ func addUser(t *testing.T, s *store, name string) accounts.ID {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// Two administrators change different fields before either write can
+// finish. Blocking must stop the viewer assigned by the first change.
+func TestDLNAConcurrentDeviceChangesKeepBothFields(t *testing.T) {
+	t.Parallel()
+	s := newStore(migrated.New(t))
+	ctx := t.Context()
+	alex, sam := addUser(t, s, "alex"), addUser(t, s, "sam")
+	device, err := s.seen(ctx, Sighting{Address: "192.168.1.23"}, &alex, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold := testdb.HoldRows(t, s.db, "SELECT id FROM dlna_devices WHERE id = $1 FOR UPDATE", device.ID)
+	type result struct {
+		stopped *accounts.ID
+		err     error
+	}
+	change := func(changes DeviceChanges, waiting int) <-chan result {
+		t.Helper()
+		done := make(chan result, 1)
+		go func() {
+			_, stopped, err := s.update(ctx, device.ID, changes)
+			done <- result{stopped, err}
+		}()
+		hold.AwaitWaiting(func(n int) bool { return n == waiting })
+		return done
+	}
+	assign := change(DeviceChanges{User: new(&sam)}, 1)
+	block := change(DeviceChanges{Blocked: new(true)}, 2)
+	hold.Release()
+	if r := <-assign; r.err != nil || r.stopped == nil || *r.stopped != alex {
+		t.Errorf("reassignment stopped %v, want %v: %v", r.stopped, alex, r.err)
+	}
+	if r := <-block; r.err != nil || r.stopped == nil || *r.stopped != sam {
+		t.Errorf("blocking stopped %v, want %v: %v", r.stopped, sam, r.err)
+	}
+	d, err := s.device(ctx, device.ID)
+	if err != nil || !d.Blocked || d.User == nil || *d.User != sam {
+		t.Errorf("stored device after both changes: %+v, %v", d, err)
+	}
+	if _, stopped, err := s.update(ctx, device.ID, DeviceChanges{Blocked: new(true)}); err != nil || stopped != nil {
+		t.Errorf("repeating the block stopped another playback: %v, %v", stopped, err)
+	}
 }
 
 // A host that takes address after address is served at each, with the

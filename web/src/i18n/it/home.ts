@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.187.0':
+          'Avvia la versione scelta mentre gli altri componenti aggiuntivi continuano la ricerca. Le schede richiedono meno letture dal database. Se riprogrammi una registrazione annullata, vengono applicate le nuove impostazioni.',
         '0.186.0':
           'La ricerca, i cataloghi combinati e gli elenchi intelligenti raggruppano le schede dello stesso film o della stessa serie. Se un catalogo collega IMDb e TMDB, trovi le versioni di entrambi gli identificativi in una sola scheda.',
         '0.185.0':

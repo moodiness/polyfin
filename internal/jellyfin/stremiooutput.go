@@ -1311,7 +1311,7 @@ func (h *Handler) stremioHLS(w http.ResponseWriter, r *http.Request) {
 	var converted plays.Converted
 	var runtime time.Duration
 	h.dlna.mu.Lock()
-	if kept, ok := h.dlna.plays[dlnaKey(device.ID, target.item.ID)]; ok && kept.version == target.version.ID && kept.params != "" {
+	if kept, ok := h.dlna.plays[dlnaKey(&play)]; ok && kept.version == target.version.ID && kept.params != "" {
 		params, method, converted, runtime = kept.params, kept.method, kept.converted, kept.runtime
 	}
 	h.dlna.mu.Unlock()

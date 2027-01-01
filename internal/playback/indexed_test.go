@@ -229,6 +229,55 @@ func TestWrongAnalyzedSizesAreCorrected(t *testing.T) {
 	}
 }
 
+// A host may answer an expired link with an error page or an HTTP error.
+// Once the file's keyframes correct the analyzed size, the next playback
+// should see its subtitles without waiting for either result to expire.
+func TestKeyframeSizeCorrectionRetriesSubtitleIndex(t *testing.T) {
+	t.Parallel()
+	const expired = "This link has expired. Try again."
+	for _, status := range []int{http.StatusOK, http.StatusNotFound} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, _, version, analysis := subtitled(t)
+			host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(expired))
+			}))
+			t.Cleanup(host.Close)
+			old := version
+			old.URL = host.URL
+			size := analysis.Size
+			analysis.Size = int64(len(expired))
+			s.analyses.Put(version.ID, analysis)
+			if index, ok := s.subtitleIndex(ctx, old, analysis); len(index.located) != 0 || ok != (status == http.StatusOK) {
+				t.Fatalf("expired link: index %+v, ok %v", index, ok)
+			}
+
+			// Evict the old source, keeping what playback learned about the version.
+			if !s.sources.Discard(version.ID) {
+				t.Fatal("the old source is still held")
+			}
+			if _, err := s.keyframes(ctx, version, analysis); err != nil {
+				t.Fatal(err)
+			}
+			corrected, _ := s.Analyzed(ctx, version.ID)
+			if corrected.Size != size {
+				t.Fatalf("analyzed size %d, want %d", corrected.Size, size)
+			}
+			if _, cached := s.locations.Get(version.ID); cached {
+				t.Error("the empty subtitle index is still cached")
+			}
+			if err, failed := s.unlocated.Get(version.ID); failed {
+				t.Errorf("the subtitle index failure is still cached: %v", err)
+			}
+			if located := s.SubtitlesLocated(ctx, version, corrected); !located[1] || !located[2] {
+				t.Errorf("subtitles after the size correction: %v", located)
+			}
+		})
+	}
+}
+
 func TestTracksAreReadWholeThroughTheIndex(t *testing.T) {
 	t.Parallel()
 	s, opener, version, analysis := subtitled(t)

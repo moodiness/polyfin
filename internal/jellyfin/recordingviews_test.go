@@ -79,10 +79,57 @@ func TestRecordingsInUserViews(t *testing.T) {
 	if len(page.Items) != 1 || page.Items[0].Id != first || page.TotalRecordCount != 1 {
 		t.Fatalf("folder search: %+v", page)
 	}
+	// Apps can open a sorted library from the same home row. A played
+	// recording should use neither a slot nor a place in its total.
+	third := add("Game three")
+	page = QueryResult{}
+	if status := s.get(t, "/Items?ParentId="+folder+"&SortBy=SortName&SortOrder=Descending&IsPlayed=false&StartIndex=1&Limit=1", token, &page); status != http.StatusOK ||
+		len(page.Items) != 1 || page.Items[0].Id != first || page.TotalRecordCount != 2 || page.StartIndex != 1 {
+		t.Errorf("second unplayed recording after %s: %d %+v", third, status, page)
+	}
+	if status := s.get(t, "/Items/"+folder+"/Ancestors", token, &ancestors); status != http.StatusOK || len(ancestors) != 0 {
+		t.Errorf("recordings folder ancestors: %d %+v", status, ancestors)
+	}
 	s.limit(t, member, func(c *accounts.UserChanges) { c.LiveTv = new(false) })
 	check("/UserViews", token, 0)
 	s.get(t, latest, token, &row)
 	if len(row) != 0 {
 		t.Fatal("the latest included recordings without Live TV access")
 	}
+}
+
+func TestRecordingsWithPaddingAndGenreFilters(t *testing.T) {
+	t.Parallel()
+	s, _ := recordingServer(t, "ffprobe-not-installed", t.TempDir())
+	token, viewer := recordingMember(t, s, newTVAddon(t, false, "").url, false)
+	var channels QueryResult
+	s.get(t, "/LiveTv/Channels", token, &channels)
+	channel := channels.Items[0].Id
+	// The first recording has already started in its pre-padding, the
+	// second is still running in its post-padding.
+	if _, err := s.pool.Exec(t.Context(), `INSERT INTO live_recordings (channel_id, name, genres, start_at, end_at, started_at)
+		VALUES ($1,'Game','{Sports,Family}',now()+interval '5 minutes',now()+interval '1 hour',now()),
+		       ($1,'Results','{Sports,News}',now()-interval '1 hour',now()-interval '1 minute',now()-interval '1 hour')`, channel); err != nil {
+		t.Fatal(err)
+	}
+	url := "/LiveTv/Recordings?IsSports=true&IsInProgress=true&ChannelId=" + channel + "&Fields=ChannelInfo,DateCreated,CanDelete"
+	check := func(extra, name string, percent float64) {
+		t.Helper()
+		var page QueryResult
+		if status := s.get(t, url+extra, token, &page); status != http.StatusOK || len(page.Items) != 1 || page.TotalRecordCount != 1 {
+			t.Fatalf("%s: %d %+v", extra, status, page)
+		}
+		dto := page.Items[0]
+		if dto.Name != name || dto.ChannelName != channels.Items[0].Name || dto.DateCreated == nil || dto.CanDelete == nil || *dto.CanDelete ||
+			dto.CompletionPercentage == nil {
+			t.Fatalf("%s: unexpected recording: %+v", extra, dto)
+		}
+		if got := *dto.CompletionPercentage; got != percent {
+			t.Errorf("%s: %.2f%% complete, want %.0f%%", name, got, percent)
+		}
+	}
+	check("&IsKids=true", "Game", 0)
+	check("&IsNews=true", "Results", 100)
+	s.limit(t, viewer, func(c *accounts.UserChanges) { c.BlockedGenres = &[]string{"Family"} })
+	check("&Limit=1", "Results", 100)
 }

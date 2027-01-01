@@ -323,6 +323,46 @@ func TestSeriesTimersMakeTimers(t *testing.T) {
 	}
 }
 
+func TestSeriesTimerDaysAndPriority(t *testing.T) {
+	t.Parallel()
+	s, _ := recordingServer(t, "ffprobe-not-installed", t.TempDir())
+	token, _ := recordingMember(t, s, newTVAddon(t, true, "").url, true)
+	programs := guidePrograms(t, s, token)
+	const route = "/LiveTv/SeriesTimers"
+	for _, entry := range []struct {
+		name     string
+		days     []any
+		priority int
+	}{
+		{"Next", []any{6, "Sunday", "saturday"}, math.MinInt32},
+		{"Now", []any{1, 2, 3, 4, "FRIDAY"}, math.MaxInt32},
+	} {
+		body := map[string]any{"ProgramId": programs[entry.name].Id, "Days": entry.days, "Priority": entry.priority, "KeepUntil": 2}
+		if status, reply := s.call(http.MethodPost, route, app("tv", token), body); status != http.StatusNoContent {
+			t.Fatalf("scheduling %s: %d %s", entry.name, status, reply)
+		}
+	}
+	var list seriesTimerQueryResult
+	if status := s.get(t, route+"?SortBy=Priority", token, &list); status != http.StatusOK || len(list.Items) != 2 {
+		t.Fatalf("priority order: %d %+v", status, list)
+	}
+	first, second := list.Items[0], list.Items[1]
+	if first.Name != "Now" || first.DayPattern != "Weekdays" || first.KeepUntil != "UntilWatched" ||
+		second.Name != "Next" || second.DayPattern != "Weekends" || !slices.Equal(second.Days, []string{"Saturday", "Sunday"}) {
+		t.Fatalf("series timers: %+v", list.Items)
+	}
+	for _, invalid := range []any{nil, map[string]any{"Days": []int{7}}, map[string]any{"KeepUntil": "never"},
+		map[string]any{"KeepUpTo": -1}, map[string]any{"Priority": int64(math.MaxInt32) + 1}} {
+		if status, _ := s.call(http.MethodPost, route+"/"+first.Id, app("tv", token), invalid); status != http.StatusBadRequest {
+			t.Errorf("update with %v: %d", invalid, status)
+		}
+	}
+	if status := s.get(t, route+"?SortBy=Priority&SortOrder=Descending", token, &list); status != http.StatusOK ||
+		len(list.Items) != 2 || list.Items[0].Id != second.Id || list.Items[1].Priority != first.Priority || list.Items[1].DayPattern != "Weekdays" {
+		t.Errorf("timers after refused edits: %d %+v", status, list)
+	}
+}
+
 // A series timer takes the timers of its title its maker sees, and leaves
 // those their parental control blocks to whoever made them: cancelling it
 // does not cancel those.
@@ -558,7 +598,11 @@ func TestRecordingNeedsPermission(t *testing.T) {
 	}
 	var timers struct{ Items []TimerInfoDto }
 	if s.get(t, "/LiveTv/Timers", teen, &timers); len(timers.Items) != 1 || timers.Items[0].Name != "Next" {
-		t.Errorf("timers seen by a user blocking the news: %+v", timers.Items)
+		t.Fatalf("timers seen by a user blocking the news: %+v", timers.Items)
+	}
+	marked := guidePrograms(t, s, teen)
+	if blocked := marked["Now"]; blocked.TimerId != "" || blocked.Status != "" || marked["Next"].TimerId != timers.Items[0].Id {
+		t.Errorf("guide timers for a user blocking the news: now %q %q, next %q", blocked.TimerId, blocked.Status, marked["Next"].TimerId)
 	}
 
 	// Outside their allowed hours, a user schedules nothing: their only
@@ -654,6 +698,8 @@ func TestProgrammeIsRecordedAndPlays(t *testing.T) {
 	folder := t.TempDir()
 	s, service := recordingServer(t, ffprobe, folder)
 	token, user := recordingMember(t, s, addonURL, true)
+	s.user("junior", func(c *accounts.UserChanges) { c.BlockedGenres = &[]string{"Series"} })
+	junior := s.signIn("junior", "phone")
 	// Thumbnails are on, yet recordings get none.
 	s.setting(t, func(settings *accounts.Settings) { settings.Trickplay, settings.ChapterImages = true, true })
 	ctx, cancel := context.WithCancel(context.Background())
@@ -698,6 +744,12 @@ func TestProgrammeIsRecordedAndPlays(t *testing.T) {
 	var timers struct{ Items []TimerInfoDto }
 	if s.get(t, "/LiveTv/Timers?isActive=true", token, &timers); len(timers.Items) != 1 || timers.Items[0].Status != "InProgress" {
 		t.Errorf("the active timer: %+v", timers.Items)
+	}
+	// Parental control applies through either link to the same stream.
+	for _, id := range []string{recording.Id, recording.TimerId} {
+		if status, _ := s.call(http.MethodGet, "/LiveTv/LiveRecordings/"+id+"/stream", app("phone", junior), nil); status != http.StatusNotFound {
+			t.Fatalf("blocked recording %s: %d", id, status)
+		}
 	}
 	// Its file streams as it is written.
 	status, live := s.call(http.MethodGet, "/LiveTv/LiveRecordings/"+recording.TimerId+"/stream", app("tv", token), nil)
@@ -869,11 +921,20 @@ func TestXMLTVProgrammesAreScheduled(t *testing.T) {
 	body := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <tv>
   <channel id="two-x"><display-name>Two</display-name></channel>
-  <programme channel="two-x" start="%s" stop="%s"><title>Talk Show</title><sub-title>Pilot</sub-title></programme>
+  <programme channel="two-x" start="%s" stop="%s"><title>Weather</title></programme>
+  <programme channel="two-x" start="%s" stop="%s"><title>Talk Show</title><sub-title>Pilot</sub-title><icon src="ICON"/></programme>
   <programme channel="two-x" start="%s" stop="%s"><title>Talk Show</title></programme>
   <programme channel="two-x" start="%s" stop="%s"><title>Talk Show</title></programme>
-</tv>`, at(time.Hour), at(2*time.Hour), at(5*time.Hour), at(6*time.Hour), at(25*time.Hour), at(26*time.Hour))
-	guide := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }))
+</tv>`, at(58*time.Minute), at(time.Hour), at(time.Hour), at(2*time.Hour), at(5*time.Hour), at(6*time.Hour), at(25*time.Hour), at(26*time.Hour))
+	poster := pngOf(t, 192, 288)
+	guide := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/pilot.png" {
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(poster)
+			return
+		}
+		_, _ = io.WriteString(w, strings.ReplaceAll(body, "ICON", "http://"+r.Host+"/pilot.png"))
+	}))
 	t.Cleanup(guide.Close)
 	libraries, err := s.addons.Libraries(t.Context(), addons.Shared())
 	if err != nil || len(libraries) != 1 {
@@ -901,7 +962,10 @@ func TestXMLTVProgrammesAreScheduled(t *testing.T) {
 	if defaults["Name"] != "Talk Show" || defaults["ChannelId"] != *shows[0].ChannelId {
 		t.Errorf("defaults for a guide programme: %v", defaults)
 	}
-	if status, body := s.call(http.MethodPost, "/LiveTv/Timers", app("tv", token), defaults); status != http.StatusNoContent {
+	// A client scheduling by channel and start time must get the pilot,
+	// even though a short weather bulletin also starts within three minutes.
+	byTime := map[string]any{"ChannelId": defaults["ChannelId"], "StartDate": now.Add(time.Hour + 15*time.Second)}
+	if status, body := s.call(http.MethodPost, "/LiveTv/Timers", app("tv", token), byTime); status != http.StatusNoContent {
 		t.Fatalf("a timer for a guide programme: %d %s", status, body)
 	}
 	var detail BaseItemDto
@@ -930,6 +994,28 @@ func TestXMLTVProgrammesAreScheduled(t *testing.T) {
 		if p.Id == shows[1].Id && (p.TimerId != "" || p.SeriesTimerId == "") || p.Id == shows[2].Id && p.TimerId == "" {
 			t.Errorf("a guide programme of the series: %+v", p)
 		}
+	}
+	// With a stale programme ID, the other airing can still be
+	// scheduled by channel and time, up to three minutes from its start.
+	byTime["ProgramId"] = (accounts.ID{1}).String()
+	byTime["StartDate"] = now.Add(5*time.Hour - 3*time.Minute - time.Second)
+	if status, _ := s.call(http.MethodPost, "/LiveTv/Timers", app("tv", token), byTime); status != http.StatusBadRequest {
+		t.Errorf("schedule outside the three-minute window: %d", status)
+	}
+	byTime["StartDate"] = now.Add(5*time.Hour - 3*time.Minute)
+	if status, body := s.call(http.MethodPost, "/LiveTv/Timers", app("tv", token), byTime); status != http.StatusNoContent {
+		t.Fatalf("schedule at the three-minute boundary: %d %s", status, body)
+	}
+	// XMLTV programmes have no item row. The library should still
+	// display the episode's image in preference to the channel logo.
+	var recording accounts.ID
+	if err := s.pool.QueryRow(t.Context(), `INSERT INTO live_recordings (timer_id, user_id, channel_id, program_id, name, image, start_at, end_at)
+		SELECT id, user_id, channel_id, program_id, name, image, start_at, end_at FROM live_timers WHERE id = $1 RETURNING id`,
+		detail.TimerId).Scan(&recording); err != nil {
+		t.Fatal(err)
+	}
+	if status, data := s.call(http.MethodGet, "/Items/"+recording.String()+"/Images/Primary", app("tv", token), nil); status != http.StatusOK || !bytes.Equal(data, poster) {
+		t.Errorf("recorded programme image: %d, %d bytes", status, len(data))
 	}
 }
 

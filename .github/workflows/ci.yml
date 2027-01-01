@@ -1278,19 +1278,23 @@ jobs:
         name: Start a test database
         run: |
           if [ "$RUNNER_OS" = Windows ]; then temp="$(cygpath -u "$RUNNER_TEMP")"; else temp="$RUNNER_TEMP"; fi
+          # The log and cleanup steps also need the path if startup or
+          # createdb fails before the connection settings are exported.
+          echo "DESKTOP_TEMP=$temp" >> "$GITHUB_ENV"
           bin="$temp/install/postgresql/bin"
           "$bin/postgres" --version
           # A database for the test that reads the server's check for new
           # versions; pg_ctl drops administrator rights on Windows.
           printf polyfin > "$temp/password"
           "$bin/initdb" -D "$temp/testdb" -U polyfin --pwfile="$temp/password" -A scram-sha-256 -E UTF8 --locale=C
-          if [ "$RUNNER_OS" = Windows ]; then options="-p 55432"; else options="-p 55432 -k $temp"; fi
+          # Listen on the address used by createdb and the tests.
+          options="-h 127.0.0.1 -p 55432"
+          if [ "$RUNNER_OS" != Windows ]; then options="$options -k $temp"; fi
           "$bin/pg_ctl" -D "$temp/testdb" -l "$temp/testdb.log" -o "$options" -w start
           PGPASSWORD=polyfin "$bin/createdb" -h 127.0.0.1 -p 55432 -U polyfin polyfin
           # Paths with slashes on Windows, which Go takes as they are.
           if [ "$RUNNER_OS" = Windows ]; then go_temp="$(cygpath -m "$RUNNER_TEMP")"; else go_temp="$temp"; fi
           {
-            echo "DESKTOP_TEMP=$temp"
             echo "POLYFIN_TEST_POSTGRES_BIN=$go_temp/install/postgresql/bin"
             echo "POLYFIN_TEST_DATABASE_URL=postgresql://polyfin:polyfin@127.0.0.1:55432/polyfin"
           } >> "$GITHUB_ENV"
@@ -1624,6 +1628,12 @@ jobs:
           node docs/scripts/screenshots/sweep.mjs \
             --database-url postgresql://polyfin:polyfin@127.0.0.1:5432/postgres \
             --shots "$RUNNER_TEMP/sweep"
+      - *install-postgresql-client
+      - name: Set up a new server and restore an encrypted backup in Chrome
+        run: |
+          export PATH="$RUNNER_TEMP/postgresql-client:$PATH"
+          node docs/scripts/screenshots/first-run.mjs \
+            --database-url postgresql://polyfin:polyfin@127.0.0.1:5432/postgres
       - name: Keep the pages of the findings
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

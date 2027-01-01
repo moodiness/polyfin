@@ -89,6 +89,9 @@ type dlnaPlay struct {
 	sent byteRanges
 	// requests is how many of its requests are being served.
 	requests int
+	// ended prevents a response still draining after a device change
+	// from reporting progress for the previous viewer.
+	ended bool
 	// marked tells the title was marked played.
 	marked bool
 	// params are the parameters of its conversion over HLS, as
@@ -97,23 +100,38 @@ type dlnaPlay struct {
 	params string
 }
 
-// dlnaPlays are the DLNA playbacks under way, by device and title.
+// dlnaPlays are the DLNA playbacks under way, by device, user and title.
 type dlnaPlays struct {
 	mu    sync.Mutex
-	plays map[string]*dlnaPlay
+	plays map[dlnaPlayKey]*dlnaPlay
+	// readers holds a separate cancellation for each device request,
+	// including ranges still choosing a version.
+	readers map[*dlnaPlayKey]context.CancelFunc
 }
 
-func newDLNAPlays() *dlnaPlays { return &dlnaPlays{plays: map[string]*dlnaPlay{}} }
+func newDLNAPlays() *dlnaPlays {
+	return &dlnaPlays{plays: map[dlnaPlayKey]*dlnaPlay{}, readers: map[*dlnaPlayKey]context.CancelFunc{}}
+}
 
-func dlnaKey(device, item accounts.ID) string { return device.String() + item.String() }
+// A device may be reassigned while the last viewer's playback is still
+// listed. Its next viewer starts with their own limits and progress.
+type dlnaPlayKey struct{ device, user, item accounts.ID }
+
+func dlnaKey(play *dlna.Play) dlnaPlayKey {
+	return dlnaPlayKey{device: play.Device.ID, user: play.User.ID, item: play.Item.ID}
+}
 
 // ofUser counts the DLNA playbacks of user.
 func (d *dlnaPlays) ofUser(user accounts.ID) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.ofUserLocked(user)
+}
+
+func (d *dlnaPlays) ofUserLocked(user accounts.ID) int {
 	n := 0
-	for _, play := range d.plays {
-		if play.user.ID == user {
+	for key := range d.plays {
+		if key.user == user {
 			n++
 		}
 	}
@@ -134,18 +152,49 @@ func (d *dlnaPlays) all() []dlnaPlay {
 // endStaleDLNA ends the DLNA playbacks whose devices asked for nothing in
 // dlnaStale, and those of other titles on the device of keep, which moved
 // on.
-func (h *Handler) endStaleDLNA(device accounts.ID, keep string) {
+func (h *Handler) endStaleDLNA(keep dlnaPlayKey) {
 	now := h.now()
 	h.dlna.mu.Lock()
-	var ended []dlnaPlay
-	for key, play := range h.dlna.plays {
-		stale := play.requests == 0 && now.Sub(play.seen) >= dlnaStale
-		if stale || play.device.ID == device && key != keep && play.requests == 0 {
-			ended = append(ended, *play)
-			delete(h.dlna.plays, key)
+	ended := h.dlna.removeLocked(func(key dlnaPlayKey, play *dlnaPlay) bool {
+		moved := key.device == keep.device && key.user == keep.user && key.item != keep.item
+		return play.requests == 0 && (now.Sub(play.seen) >= dlnaStale || moved)
+	})
+	h.dlna.mu.Unlock()
+	h.finishDLNA(ended)
+}
+
+// StopDLNA stops the former viewer's requests, including an endless
+// channel, without touching a new viewer already playing on the device.
+func (h *Handler) StopDLNA(device, user accounts.ID) {
+	matches := func(k dlnaPlayKey) bool {
+		return k.device == device && (user == (accounts.ID{}) || k.user == user)
+	}
+	h.dlna.mu.Lock()
+	for key, cancel := range h.dlna.readers {
+		if matches(*key) {
+			cancel()
 		}
 	}
+	ended := h.dlna.removeLocked(func(key dlnaPlayKey, _ *dlnaPlay) bool { return matches(key) })
 	h.dlna.mu.Unlock()
+	h.finishDLNA(ended)
+}
+
+// removeLocked detaches plays under the lock. Stopping conversions and
+// reporting the end of playback must happen after releasing it.
+func (d *dlnaPlays) removeLocked(remove func(dlnaPlayKey, *dlnaPlay) bool) []dlnaPlay {
+	var ended []dlnaPlay
+	for key, play := range d.plays {
+		if remove(key, play) {
+			play.ended = true
+			ended = append(ended, *play)
+			delete(d.plays, key)
+		}
+	}
+	return ended
+}
+
+func (h *Handler) finishDLNA(ended []dlnaPlay) {
 	for _, play := range ended {
 		h.Playback.StopRemux(play.id)
 		h.followDLNA(play, plays.ReportStop)
@@ -172,45 +221,50 @@ var errDLNALimit = errors.New("playbacks at once")
 // converted what a conversion converts.
 func (h *Handler) beginDLNA(ctx context.Context, play dlna.Play, app playerApp, version accounts.ID, method string, converted plays.Converted,
 	runtime time.Duration) (*dlnaPlay, func(), error) {
-	key := dlnaKey(play.Device.ID, play.Item.ID)
-	h.endStaleDLNA(play.Device.ID, key)
+	key := dlnaKey(&play)
+	h.endStaleDLNA(key)
 	h.dlna.mu.Lock()
-	current, ok := h.dlna.plays[key]
-	h.dlna.mu.Unlock()
-	if !ok {
-		if most := play.User.MaxPlaybacks; most > 0 {
-			playing, err := h.devicesPlaying(ctx, play.User, accounts.ID{})
-			if err != nil {
-				return nil, nil, err
-			}
-			h.endStaleGuests()
-			if playing+h.guests.ofUser(play.User.ID) >= most {
-				return nil, nil, errDLNALimit
-			}
-		}
-		now := h.now()
-		current = &dlnaPlay{id: "dlna" + randomHex(16), app: app, device: play.Device, user: play.User, item: play.Item, version: version,
-			method: method, converted: converted, started: now, seen: now, runtime: runtime}
-		h.dlna.mu.Lock()
-		if existing, raced := h.dlna.plays[key]; raced {
-			current = existing
-		} else {
-			h.dlna.plays[key] = current
-			ok = false
-		}
+	current := h.dlna.plays[key]
+	if most := play.User.MaxPlaybacks; current == nil && most > 0 {
 		h.dlna.mu.Unlock()
-		if !ok {
-			h.followDLNA(*current, plays.ReportStart)
+		counted, more, err := h.reportedApps(ctx, play.User, accounts.ID{})
+		if err != nil {
+			return nil, nil, err
+		}
+		playing := len(counted) + more + h.served.playing(play.User.ID, accounts.ID{}, counted, h.now())
+		h.endStaleGuests()
+		playing += h.guests.ofUser(play.User.ID)
+		// Another range of this file may have started the playback while
+		// we counted. It already holds the device's place.
+		h.dlna.mu.Lock()
+		current = h.dlna.plays[key]
+		if current == nil && playing+h.dlna.ofUserLocked(play.User.ID) >= most {
+			h.dlna.mu.Unlock()
+			return nil, nil, errDLNALimit
 		}
 	}
-	h.dlna.mu.Lock()
-	current.requests++
-	current.seen = h.now()
-	if current.version != version {
-		current.sent = nil
+	if err := ctx.Err(); err != nil {
+		h.dlna.mu.Unlock()
+		return nil, nil, err
 	}
-	current.version, current.method, current.converted = version, method, converted
-	h.dlna.mu.Unlock()
+	now := h.now()
+	if current == nil {
+		current = &dlnaPlay{id: "dlna" + randomHex(16), app: app, device: play.Device, user: play.User, item: play.Item, version: version,
+			method: method, converted: converted, started: now, seen: now, runtime: runtime, requests: 1}
+		h.dlna.plays[key] = current
+		snapshot := *current
+		h.dlna.mu.Unlock()
+		h.followDLNA(snapshot, plays.ReportStart)
+	} else {
+		current.requests++
+		current.seen = now
+		if current.version != version {
+			current.sent = nil
+			current.params = ""
+		}
+		current.version, current.method, current.converted = version, method, converted
+		h.dlna.mu.Unlock()
+	}
 	return current, func() {
 		h.dlna.mu.Lock()
 		current.requests--
@@ -226,7 +280,14 @@ func (h *Handler) beginDLNA(ctx context.Context, play dlna.Play, app playerApp, 
 func (h *Handler) reachedDLNA(ctx context.Context, current *dlnaPlay, position time.Duration) {
 	settings := h.Accounts.Settings()
 	h.dlna.mu.Lock()
-	current.position = max(current.position, min(position, max(current.runtime, position)))
+	if current.ended {
+		h.dlna.mu.Unlock()
+		return
+	}
+	if current.runtime > 0 {
+		position = min(position, current.runtime)
+	}
+	current.position = max(current.position, position)
 	mark := (settings.DLNAMarkPlayed || current.app.marks) && !listenedTo(current.item) && !current.marked && current.runtime > 0 &&
 		userdata.Thresholds{Resume: settings.ResumePercent, Played: settings.PlayedPercent}.Reaches(current.position, current.runtime)
 	if mark {
@@ -320,7 +381,7 @@ func (h *Handler) fileRequest(user accounts.User, profile *playback.DeviceProfil
 func (h *Handler) Resource(ctx context.Context, user accounts.User, item library.Item, profile dlna.Profile) (dlna.Resource, bool) {
 	switch {
 	case item.Kind == library.KindChannel:
-		return dlna.Resource{Converted: true, Extension: "ts", MimeType: "video/mpeg"}, true
+		return dlna.Resource{Live: true, Extension: "ts", MimeType: "video/mpeg"}, true
 	case audioItem(item.Kind):
 		return h.songResource(ctx, user, item, profile), true
 	case !versioned(item.Kind):
@@ -408,7 +469,25 @@ func audioMime(container string) string {
 // Play serves a DLNA device's request for an item's bytes, counted for the
 // device's playback (see meteredDevice).
 func (h *Handler) Play(w http.ResponseWriter, r *http.Request, play dlna.Play) {
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	defer interruptOnCancel(ctx, w, nil)()
+	key := dlnaKey(&play)
+	h.dlna.mu.Lock()
+	h.dlna.readers[&key] = cancel
+	h.dlna.mu.Unlock()
+	defer func() {
+		h.dlna.mu.Lock()
+		delete(h.dlna.readers, &key)
+		h.dlna.mu.Unlock()
+	}()
+	if !play.StillAllowed(ctx) {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	r = r.WithContext(ctx)
 	counted := h.meteredDevice(w, r, play.Device.ID)
+	counted.ended = ctx
 	defer counted.release()
 	w = counted
 	switch {
@@ -873,7 +952,7 @@ func (h *Handler) playDLNAChannel(w http.ResponseWriter, r *http.Request, play d
 		return
 	}
 	defer done()
-	w.Header().Set("ContentFeatures.DLNA.ORG", "DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=8D100000000000000000000000000000")
+	w.Header().Set("ContentFeatures.DLNA.ORG", dlna.LiveFlags)
 	began := h.now()
 	stop := h.reportWhile(ctx, current, func() time.Duration { return h.now().Sub(began) })
 	err = h.Playback.ServeChannel(w, r.WithContext(ctx), version, true)
@@ -908,15 +987,11 @@ func (h *Handler) Captions(w http.ResponseWriter, r *http.Request, play dlna.Pla
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	id := version.ID
-	if len(p.versions) > 0 && p.versions[0].ID == version.ID {
-		id = play.Item.ID
-	}
 	subtitle := r.Clone(r.Context())
 	grant := h.grant(playback.Grant{Version: version.ID, User: play.User.ID, Relay: true})
 	subtitle.URL = &url.URL{Path: r.URL.Path, RawQuery: url.Values{grantParameter: {grant}}.Encode()}
 	subtitle.SetPathValue("itemId", play.Item.ID.String())
-	subtitle.SetPathValue("mediaSourceId", id.String())
+	subtitle.SetPathValue("mediaSourceId", play.Item.ID.String())
 	subtitle.SetPathValue("index", strconv.Itoa(decision.SubtitleStreamIndex))
 	subtitle.SetPathValue("startTicks", "")
 	subtitle.SetPathValue("file", "Stream.srt")
@@ -990,7 +1065,7 @@ func (c *capturedImage) Write(p []byte) (int, error) { return c.body.Write(p) }
 
 // dlnaSessions describes the DLNA playbacks for the admin dashboard.
 func (h *Handler) dlnaSessions(ctx context.Context, encodings map[string][]hls.Running) []LiveSession {
-	h.endStaleDLNA(accounts.ID{}, "")
+	h.endStaleDLNA(dlnaPlayKey{})
 	var sessions []LiveSession
 	for _, play := range h.dlna.all() {
 		session := LiveSession{User: play.user, Device: dlnaDevice(play),
@@ -1041,7 +1116,7 @@ func dlnaDevice(play dlnaPlay) accounts.Device {
 // dlnaSessionInfos describes user's DLNA playbacks as /Sessions does:
 // Polyfin does not control DLNA devices.
 func (h *Handler) dlnaSessionInfos(r *http.Request, user accounts.User) []SessionInfo {
-	h.endStaleDLNA(accounts.ID{}, "")
+	h.endStaleDLNA(dlnaPlayKey{})
 	var infos []SessionInfo
 	for _, play := range h.dlna.all() {
 		if play.user.ID != user.ID {

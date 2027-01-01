@@ -242,7 +242,7 @@ func TestTimeSeeksAreRead(t *testing.T) {
 			t.Errorf("%q: %v %v, want %v", header, got, ok, want)
 		}
 	}
-	for _, bad := range []string{"bytes=0-", "npt=-", "npt=a-", "npt=-5-"} {
+	for _, bad := range []string{"bytes=0-", "npt=-", "npt=a-", "npt=-5-", "npt=NaN-", "npt=Inf-", "npt=9223372037-"} {
 		if _, ok := parseTimeSeek(bad); ok {
 			t.Errorf("%q was read", bad)
 		}

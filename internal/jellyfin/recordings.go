@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -481,8 +482,8 @@ func (h *Handler) timerDefaults(w http.ResponseWriter, r *http.Request) {
 }
 
 // timerProgramme finds what a posted timer records in user's guide: the
-// programme ProgramId names, else the programme of the channel starting
-// within three minutes of StartDate, as Jellyfin looks for it.
+// programme ProgramId names, else the closest start on that channel
+// within three minutes of StartDate.
 func (h *Handler) timerProgramme(ctx context.Context, user accounts.User, body timerUpdate) (recordings.Programme, error) {
 	if body.ProgramId != "" {
 		if program, err := h.guideProgram(ctx, user, body.ProgramId); err == nil {
@@ -495,18 +496,34 @@ func (h *Handler) timerProgramme(ctx context.Context, user accounts.User, body t
 	if !ok || body.StartDate == nil {
 		return recordings.Programme{}, recordings.ErrInvalid
 	}
+	const tolerance = 3 * time.Minute
 	start := time.Time(*body.StartDate)
-	programs, err := h.Library.Programs(ctx, user, start.Add(-3*time.Minute), start.Add(3*time.Minute))
+	// Guide's upper bound is exclusive. Include an airing exactly
+	// three minutes later, even at the database's microsecond precision.
+	programs, err := h.Library.Guide(ctx, user, library.GuideQuery{Channels: []accounts.ID{channel},
+		From: start.Add(-tolerance), To: start.Add(tolerance + time.Microsecond)})
 	if err != nil {
 		return recordings.Programme{}, err
 	}
-	for _, program := range programs {
-		if program.Channel.ID == channel && program.StartDate.Sub(start).Abs() <= 3*time.Minute &&
-			recordings.Allows(user, h.Accounts.RatingCountry(), recordings.ProgramKind, program.ParentalRating(), program.Genres) {
-			return recordings.ProgrammeOf(program), nil
+	country := h.Accounts.RatingCountry()
+	var best *library.Item
+	var closest time.Duration
+	for i := range programs {
+		program := &programs[i]
+		gap := program.StartDate.Sub(start).Abs()
+		if gap > tolerance || best != nil && gap >= closest ||
+			!recordings.Allows(user, country, recordings.ProgramKind, program.ParentalRating(), program.Genres) {
+			continue
+		}
+		best, closest = program, gap
+		if gap == 0 {
+			break
 		}
 	}
-	return recordings.Programme{}, recordings.ErrInvalid
+	if best == nil {
+		return recordings.Programme{}, recordings.ErrInvalid
+	}
+	return recordings.ProgrammeOf(*best), nil
 }
 
 // createTimer schedules the recording of a programme of the caller's guide.
@@ -660,7 +677,7 @@ func (h *Handler) seriesTimers(w http.ResponseWriter, r *http.Request) {
 		// Jellyfin puts the highest priority first, unless descending.
 		slices.SortStableFunc(series, func(a, b recordings.SeriesTimer) int {
 			if a.Priority != b.Priority {
-				return b.Priority - a.Priority
+				return cmp.Compare(b.Priority, a.Priority)
 			}
 			return byName(a, b)
 		})
@@ -887,7 +904,8 @@ func (h *Handler) recordingDto(r *http.Request, user accounts.User, rec recordin
 			dto.TimerId = rec.Timer.String()
 		}
 		if total := rec.End.Sub(rec.Start); total > 0 {
-			dto.CompletionPercentage = new(min(100, float64(time.Since(rec.Start))/float64(total)*100))
+			elapsed := min(total, max(0, time.Since(rec.Start)))
+			dto.CompletionPercentage = new(float64(elapsed) / float64(total) * 100)
 		}
 	}
 	if detail || fields.has("DateCreated") {
@@ -969,14 +987,19 @@ func (h *Handler) recordings(w http.ResponseWriter, r *http.Request) {
 	channel, channelSet := parseGUID(query(r, "channelId"))
 	series, seriesSet := parseGUID(query(r, "seriesTimerId"))
 	list = slices.DeleteFunc(list, func(rec recordings.Recording) bool {
-		flags := programFlags(library.Item{Genres: rec.Genres})
-		for flag, want := range flagFilters {
-			if flags[flag] != want {
-				return true
+		if inProgressSet && rec.InProgress() != inProgress || channelSet && rec.Channel != channel ||
+			seriesSet && (rec.SeriesTimer == nil || *rec.SeriesTimer != series) {
+			return true
+		}
+		if len(flagFilters) != 0 {
+			flags := programFlags(library.Item{Genres: rec.Genres})
+			for flag, want := range flagFilters {
+				if flags[flag] != want {
+					return true
+				}
 			}
 		}
-		return inProgressSet && rec.InProgress() != inProgress || channelSet && rec.Channel != channel ||
-			seriesSet && (rec.SeriesTimer == nil || *rec.SeriesTimer != series)
+		return false
 	})
 	from, to := bounds(len(list), start, limit)
 	fields := requestedFields(r)
@@ -1292,11 +1315,12 @@ func (h *Handler) liveRecordingFile(w http.ResponseWriter, r *http.Request) {
 	if !h.admitPlay(w, r, user, grant.Device) {
 		return
 	}
-	part, done, ok := h.Recordings.Active(id)
+	active, ok := h.Recordings.Active(id)
 	if !ok {
 		notFoundProblem(w)
 		return
 	}
+	part, done := active.Part, active.Done
 	const liveWaitForFile = 30 * time.Second
 	// FFmpeg creates the file once the stream opens: it is waited for
 	// while the recording goes on.
@@ -1320,7 +1344,7 @@ func (h *Handler) liveRecordingFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	if !h.mayWatchActive(r.Context(), user, id) {
+	if _, _, err := h.visibleRecording(r.Context(), user, active.Recording); err != nil {
 		notFoundProblem(w)
 		return
 	}
@@ -1384,25 +1408,6 @@ func liveRecordingRefused(user accounts.User, analysis media.Analysis, known boo
 	return !user.FitsGroup(videoHeight(analysis)) || overUserLimit(int64(user.MaxBitrate), analysis.Bitrate)
 }
 
-// mayWatchActive reports whether user sees the recording under way id
-// names, by itself or by its timer.
-func (h *Handler) mayWatchActive(ctx context.Context, user accounts.User, id accounts.ID) bool {
-	if _, _, err := h.visibleRecording(ctx, user, id); err == nil {
-		return true
-	}
-	list, err := h.Recordings.Recordings(ctx)
-	if err != nil {
-		return false
-	}
-	for _, rec := range list {
-		if rec.InProgress() && rec.Timer != nil && *rec.Timer == id {
-			_, _, err := h.visibleRecording(ctx, user, rec.ID)
-			return err == nil
-		}
-	}
-	return false
-}
-
 // addTimers adds to the DTOs of programmes their timers and series timers,
 // as Jellyfin describes guide programmes.
 func (h *Handler) addTimers(ctx context.Context, dtos []BaseItemDto) {
@@ -1458,6 +1463,7 @@ func (h *Handler) markTimers(ctx context.Context, n int, programme func(i int) (
 	if len(ids) == 0 {
 		return
 	}
+	user := callerFrom(ctx).User
 	timers, err := h.Recordings.ProgramTimers(ctx, ids)
 	var series []recordings.SeriesTimer
 	if err == nil {
@@ -1465,7 +1471,7 @@ func (h *Handler) markTimers(ctx context.Context, n int, programme func(i int) (
 	}
 	if err == nil {
 		// The series timers the caller sees alone mark programmes.
-		series, _, err = h.visibleSeriesTimers(ctx, callerFrom(ctx).User, series)
+		series, _, err = h.visibleSeriesTimers(ctx, user, series)
 	}
 	if err != nil {
 		if ctx.Err() == nil {
@@ -1473,13 +1479,16 @@ func (h *Handler) markTimers(ctx context.Context, n int, programme func(i int) (
 		}
 		return
 	}
+	country := h.Accounts.RatingCountry()
 	for i := range n {
 		p, ok := programme(i)
 		if !ok {
 			continue
 		}
 		var marks timerMarks
-		if t, ok := timers[p.id]; ok {
+		// The guide can list a programme whose timer the viewer's
+		// parental controls or blocked genres hide.
+		if t, ok := timers[p.id]; ok && recordings.Allows(user, country, recordings.ProgramKind, t.Rating, t.Genres) {
 			if t.Status != recordings.StatusCancelled && t.Status != recordings.StatusError {
 				marks.timer, marks.status = t.ID.String(), string(t.Status)
 			}
@@ -1516,15 +1525,17 @@ func (h *Handler) recordingArtwork(ctx context.Context, id accounts.ID, imageTyp
 	if err != nil {
 		return library.Artwork{}, err
 	}
-	for _, source := range []*accounts.ID{rec.Program, &rec.Channel} {
-		if source == nil {
-			continue
-		}
-		if found, err := h.Library.Artwork(ctx, *source, imageType); err == nil {
+	if rec.Program != nil {
+		if found, err := h.Library.Artwork(ctx, *rec.Program, imageType); err == nil {
 			return found, nil
 		}
+		// XMLTV programmes live in the guide, which also determines
+		// whether their artwork may reach a private address.
+		if url, confined, err := h.Library.ProgramArtwork(ctx, *rec.Program, imageType); err == nil {
+			return library.Artwork{URL: url, Confined: confined}, nil
+		}
 	}
-	return library.Artwork{}, library.ErrNotFound
+	return h.Library.Artwork(ctx, rec.Channel, imageType)
 }
 
 // serveRecordingFile serves a recording's file for /Items/{id}/File and

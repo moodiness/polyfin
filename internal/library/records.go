@@ -358,7 +358,8 @@ func (s *Service) stillStored(ctx context.Context, ids []accounts.ID, versions [
 // the records it remembers of each.
 const (
 	savedItems   = 1 << 16
-	savedPerItem = 4
+	savedPerItem = 8
+	savedInline  = 3
 )
 
 // savedRecords remembers, of the items saves stored lately, the records
@@ -408,10 +409,32 @@ type savedRecords struct {
 
 // savedItem is what savedRecords knows of an item: its version, and the
 // hashes of the records that leave it as it is at that version, the
-// newest first, 0 for none.
+// newest first, 0 for none. The first three fit in the entry itself.
+// Allocate the rest only when a fourth record is learned, keeping
+// both parts under savedRecords.mu.
 type savedItem struct {
 	version uint32
-	records [savedPerItem]uint64
+	records [savedInline]uint64
+	older   *[savedPerItem - savedInline]uint64
+}
+
+func (item *savedItem) knows(hash uint64) bool {
+	return slices.Contains(item.records[:], hash) || item.older != nil && slices.Contains(item.older[:], hash)
+}
+
+func (item *savedItem) remember(hash uint64) {
+	if item.knows(hash) {
+		return
+	}
+	if last := item.records[savedInline-1]; last != 0 {
+		if item.older == nil {
+			item.older = new([savedPerItem - savedInline]uint64)
+		}
+		copy(item.older[1:], item.older[:])
+		item.older[0] = last
+	}
+	copy(item.records[1:], item.records[:])
+	item.records[0] = hash
 }
 
 // savedSeed seeds the hashes of the records savedRecords knows.
@@ -436,9 +459,9 @@ func (m *savedRecords) lookUp(changes uint64, ids []accounts.ID, kinds []string,
 	versions := make([]int64, len(ids))
 	for i, id := range ids {
 		versions[i] = -1
-		if channel, ok := m.channels[id]; ok && kinds[i] == string(KindChannel) && slices.Contains(channel.records[:], hashes[i]) {
+		if channel, ok := m.channels[id]; ok && kinds[i] == string(KindChannel) && channel.knows(hashes[i]) {
 			versions[i] = savedAsIs
-		} else if item, ok := m.known.Get(id); ok && slices.Contains(item.records[:], hashes[i]) {
+		} else if item, ok := m.known.Get(id); ok && item.knows(hashes[i]) {
 			versions[i] = int64(item.version)
 		}
 	}
@@ -474,10 +497,7 @@ func (m *savedRecords) learn(generation, changes uint64, ids []accounts.ID, kind
 		if !kept || item.version != version {
 			item = savedItem{version: version}
 		}
-		if !slices.Contains(item.records[:], hashes[i]) {
-			copy(item.records[1:], item.records[:])
-			item.records[0] = hashes[i]
-		}
+		item.remember(hashes[i])
 		if channel {
 			m.channels[id] = item
 		} else {

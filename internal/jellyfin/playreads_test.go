@@ -37,6 +37,9 @@ func TestItemDetailsReadAnalysesOncePerOpening(t *testing.T) {
 				if reads := sentWith(c, "FROM media_analyses WHERE"); reads != 1 {
 					t.Errorf("%d reads of media analyses, want one\n%s", reads, c.mostSent(12))
 				}
+				if reads := sentWith(c, "key, data FROM items WHERE id"); reads != 1 {
+					t.Errorf("%d title reads on one opening, want one\n%s", reads, c.mostSent(12))
+				}
 				return (*dto.MediaSources)[0]
 			}
 			if first := details(); first.Id != p.movie || len(first.MediaStreams) != 0 {

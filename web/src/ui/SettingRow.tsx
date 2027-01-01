@@ -122,9 +122,8 @@ export type SettingRowProps<T extends string | number = string> = Common &
  * With `saved`, a changed row keeps a dot, "was 0" and its value in the link color. Rows go 6 px
  * apart (`grid grid-cols-[minmax(0,1fr)] gap-1.5`).
  *
- * A `disabled` row is an inactive control (`data-inactive`), dimmed as WCAG allows for one: its
- * fill, and the inks of its name, help, control and children (`inactive`). Its More, links and
- * buttons, which still work, and its error keep their full contrast.
+ * A disabled row carries `data-inactive`. Its fill dims and its words use the muted
+ * inks of `inactive`. More, active links and buttons, and errors keep full contrast.
  */
 export function SettingRow<T extends string | number = string>(props: SettingRowProps<T>) {
   const {

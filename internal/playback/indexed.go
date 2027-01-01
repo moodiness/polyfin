@@ -444,6 +444,8 @@ func (s *Service) correctSize(ctx context.Context, version accounts.ID, analysis
 	if _, err := s.db.Exec(ctx, "DELETE FROM media_subtitle_index WHERE version_id = $1", version); err != nil {
 		s.logger.Warn("Saving a subtitle index failed", "error", err)
 	}
+	s.locations.Delete(version)
+	s.unlocated.Delete(version)
 	s.unindexed.Delete(version)
 }
 

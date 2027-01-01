@@ -704,7 +704,14 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	modes()
 	c := plan(p.versions)
-	choice := h.choose(r, user, p, opened, request, c, prefer)
+	// A picked file may lead a partial menu only until another addon
+	// answers. Name it as if opened by its own ID. Otherwise the stream
+	// request would wait for all the answers and could play another file.
+	source := opened
+	if c.picked && !complete {
+		source = requested
+	}
+	choice := h.choose(r, user, p, source, request, c, prefer)
 	// The version chosen keeps the connection it holds of its source, if
 	// any, until the answer is sent, and then for its play (see choose).
 	defer func() { choice.release() }()
@@ -1701,15 +1708,22 @@ func (h *Handler) endWithAccess(w http.ResponseWriter, r *http.Request, user acc
 	return r.WithContext(ctx), cancel
 }
 
-// endOnShutdown lets a player reconnect promptly after a restart. Cancelling
-// the request stops reading from the source, but cannot unblock a write to
-// a player whose buffer is full. Interrupt that write too. The callback
-// must finish before the handler returns the writer to net/http.
+// endOnShutdown lets a player reconnect promptly after a restart.
 func (h *Handler) endOnShutdown(w http.ResponseWriter, cancel context.CancelFunc) func() {
+	return interruptOnCancel(h.directPlays, w, cancel)
+}
+
+// Cancelling the request stops reading from the source, but cannot
+// unblock a write to a player whose buffer is full. Interrupt that write
+// too. The callback must finish before the handler returns the writer to
+// net/http.
+func interruptOnCancel(ctx context.Context, w http.ResponseWriter, cancel context.CancelFunc) func() {
 	done := make(chan struct{})
-	stop := context.AfterFunc(h.directPlays, func() {
+	stop := context.AfterFunc(ctx, func() {
 		defer close(done)
-		cancel()
+		if cancel != nil {
+			cancel()
+		}
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now())
 	})
 	return func() {

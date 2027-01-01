@@ -70,7 +70,8 @@ func TestSettingsDLNA(t *testing.T) {
 // reach.
 type noPlayer struct{ dlna.Player }
 
-func (noPlayer) Allowed(accounts.User) bool { return true }
+func (noPlayer) Allowed(accounts.User) bool        { return true }
+func (noPlayer) StopDLNA(accounts.ID, accounts.ID) {}
 
 // The devices seen are listed with the profile they get; an administrator
 // gives one a user, blocks it, forces a profile they added, and forgets
@@ -119,6 +120,10 @@ func TestDLNADevicesAndProfiles(t *testing.T) {
 	}
 	device := devices[0]["id"].(string)
 	user := api.userID("administrator").String()
+	if status, body, _ := administrator.call(http.MethodPatch, "/dlna/devices/"+device, map[string]any{"userId": accounts.ID{1}.String()}); status != http.StatusBadRequest ||
+		body["error"] != "invalid_dlna_user" {
+		t.Errorf("unknown device user: %d %v", status, body)
+	}
 	if status, body, _ := administrator.call(http.MethodPatch, "/dlna/devices/"+device, map[string]any{"userId": user, "blocked": true,
 		"profile": "builtin:Sony Bravia"}); status != http.StatusOK || body["userId"] != user || body["userName"] != "administrator" ||
 		body["blocked"] != true || body["matchedProfile"] != "Sony Bravia" {

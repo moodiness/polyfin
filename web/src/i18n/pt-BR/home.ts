@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.187.0':
+          'Inicie a versão escolhida enquanto os outros complementos continuam a busca. As fichas exigem menos consultas ao banco de dados. Ao reagendar uma gravação cancelada, as novas configurações são aplicadas.',
         '0.186.0':
           'A busca, os catálogos combinados e as listas inteligentes agrupam os resultados do mesmo filme ou da mesma série. Quando um catálogo vincula o IMDb ao TMDB, você encontra as versões dos dois identificadores na mesma página.',
         '0.185.0':

@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.187.0':
+          'Start the version you picked while other addons are still searching. Title pages need fewer database reads, and scheduling a cancelled recording again uses your new settings.',
         '0.186.0':
           'Search, combined catalogs and smart lists group matching movies and shows. When a catalog links IMDb and TMDB, you can find versions under both identifiers on the same title.',
         '0.185.0':

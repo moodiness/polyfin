@@ -182,6 +182,9 @@ type Service struct {
 	unreadableLogged bool
 	passedOver       []accounts.ID
 	missingLogged    []accounts.ID
+	// checkedCopies remembers the files verified by the conversion
+	// worker while playback delays replacement. It alone uses this map.
+	checkedCopies map[accounts.ID]os.FileInfo
 
 	wake chan struct{}
 	wg   sync.WaitGroup
@@ -379,18 +382,24 @@ func (s *Service) stopAndWait(timer accounts.ID) {
 	}
 }
 
-// Active returns the file a recording writes now, and a channel closed once
-// it stops; id names the recording or its timer. ok is false when it is
-// not under way.
-func (s *Service) Active(id accounts.ID) (part string, done <-chan struct{}, ok bool) {
+// ActiveFile identifies the recording writing Part. Done closes when
+// the recording stops.
+type ActiveFile struct {
+	Recording accounts.ID
+	Part      string
+	Done      <-chan struct{}
+}
+
+// Active resolves either a recording or its timer to the same file.
+func (s *Service) Active(id accounts.ID) (ActiveFile, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for timer, a := range s.active {
 		if (timer == id || a.recording == id) && a.part != "" {
-			return a.part, a.done, true
+			return ActiveFile{Recording: a.recording, Part: a.part, Done: a.done}, true
 		}
 	}
-	return "", nil, false
+	return ActiveFile{}, false
 }
 
 // partPath is the nth part of a recording written into dir.

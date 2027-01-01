@@ -128,6 +128,9 @@ func (s *Service) convertNext(ctx context.Context) time.Duration {
 		return maxWait
 	}
 	s.replacePending(ctx, dir)
+	if ctx.Err() != nil {
+		return maxWait
+	}
 	settings := s.users.Settings()
 	if !settings.ConvertRecordings {
 		return maxWait
@@ -244,9 +247,10 @@ func (s *Service) convert(ctx context.Context, dir string, r Recording, encoding
 	s.logger.Info("A recording is converted to HEVC", "recording", r.ID.String(), "encoder", encoding.Encoder)
 	work, cancel := context.WithTimeout(ctx, end.Sub(s.now()))
 	defer cancel()
+	var checked os.FileInfo
 	err = s.converter.ConvertFile(work, hls.FileConversion{Input: source, Output: target, Video: encoding}, nil)
 	if err == nil {
-		reason, err = s.checkCopy(work, analysis, source, target)
+		checked, reason, err = s.checkCopy(work, analysis, source, target)
 	}
 	if work.Err() != nil {
 		_ = os.Remove(target)
@@ -258,14 +262,7 @@ func (s *Service) convert(ctx context.Context, dir string, r Recording, encoding
 		s.keep(ctx, r.ID, cmp.Or(reason, "its conversion failed"), err)
 		return true
 	}
-	if s.playing(r.ID) {
-		if _, err := s.db.Exec(ctx, "UPDATE live_recordings SET hevc = 'pending' WHERE id = $1 AND hevc = ''", r.ID); err != nil {
-			s.logger.Warn("A converted recording could not be marked waiting", "error", err)
-		}
-		s.logger.Info("A recording converted to HEVC is replaced once its playback stops", "recording", r.ID.String())
-		return true
-	}
-	s.replace(ctx, dir, r.ID)
+	s.replace(ctx, dir, r.ID, checked)
 	return true
 }
 
@@ -352,32 +349,35 @@ func videoEncoding(encoding hls.VideoEncoding, video media.Stream, analysis medi
 	return encoding
 }
 
-// checkCopy reports why the copy at target may not replace the recording
-// at source, which analysis describes, empty when it may: its length is
-// within a second of the recording's, it holds the same tracks, its video
-// HEVC, it decodes to its end, and it is smaller.
-func (s *Service) checkCopy(ctx context.Context, analysis media.Analysis, source, target string) (string, error) {
+// checkCopy returns the file it verified, or why the copy may not replace
+// the original. Its length must be within a second of the recording's,
+// with the same tracks, HEVC video, a full decode and a smaller file.
+func (s *Service) checkCopy(ctx context.Context, analysis media.Analysis, source, target string) (os.FileInfo, string, error) {
+	info, err := os.Lstat(target)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return nil, "its copy is missing or empty", err
+	}
 	copied, err := s.prober.ProbeInput(ctx, media.Input{Path: target})
 	if err != nil {
-		return "its copy could not be analyzed", err
+		return nil, "its copy could not be analyzed", err
 	}
 	if d := copied.Duration - analysis.Duration; d > time.Second || d < -time.Second {
-		return "its copy does not last as long", nil
+		return nil, "its copy does not last as long", nil
 	}
 	if !sameTracks(analysis, copied) {
-		return "its copy does not hold the same tracks", nil
+		return nil, "its copy does not hold the same tracks", nil
 	}
 	decoded, err := s.converter.DecodedLength(ctx, target)
 	if err != nil {
-		return "its copy does not decode", err
+		return nil, "its copy does not decode", err
 	}
 	if decoded < analysis.Duration-time.Second {
-		return "its copy does not decode to its end", nil
+		return nil, "its copy does not decode to its end", nil
 	}
-	if size(target) >= size(source) {
-		return "its copy is not smaller", nil
+	if info.Size() >= size(source) {
+		return nil, "its copy is not smaller", nil
 	}
-	return "", nil
+	return info, "", nil
 }
 
 // sameTracks reports whether a copy holds the tracks of the original, in
@@ -421,8 +421,7 @@ func (s *Service) keep(ctx context.Context, id accounts.ID, reason string, err e
 }
 
 // replacePending replaces the recordings of dir whose copy waited for
-// their playbacks to stop, once they did. A copy that went missing has
-// its recording converted again.
+// their playbacks to stop. Forget copies of deleted recordings too.
 func (s *Service) replacePending(ctx context.Context, dir string) {
 	rows, err := s.db.Query(ctx, "SELECT id FROM live_recordings WHERE hevc = 'pending' ORDER BY id")
 	if err != nil {
@@ -434,25 +433,82 @@ func (s *Service) replacePending(ctx context.Context, dir string) {
 		s.logger.Warn("The converted recordings waiting could not be listed", "error", err)
 		return
 	}
+	checked := s.checkedCopies
+	s.checkedCopies = nil
 	for _, id := range pending {
+		if ctx.Err() != nil {
+			return
+		}
 		if s.playing(id) {
+			s.rememberCopy(id, checked[id])
 			continue
 		}
-		if _, err := os.Stat(copyPath(dir, id)); err != nil {
-			if _, err := s.db.Exec(ctx, "UPDATE live_recordings SET hevc = '' WHERE id = $1 AND hevc = 'pending'", id); err != nil {
-				s.logger.Warn("A converted recording could not be marked to convert again", "error", err)
-			}
-			continue
-		}
-		s.replace(ctx, dir, id)
+		s.replace(ctx, dir, id, checked[id])
 	}
+}
+
+func (s *Service) rememberCopy(id accounts.ID, checked os.FileInfo) {
+	if s.checkedCopies == nil {
+		s.checkedCopies = make(map[accounts.ID]os.FileInfo)
+	}
+	s.checkedCopies[id] = checked
+}
+
+// readyCopy checks that the file about to replace the original is still
+// the one that passed verification. A changed copy is converted again.
+func (s *Service) readyCopy(ctx context.Context, id accounts.ID, source, target string, checked os.FileInfo) os.FileInfo {
+	if checked == nil {
+		// After a restart the database tells that a copy passed its
+		// checks, but cannot tell whether this is still the same file.
+		analysis, err := s.analyze(ctx, filepath.Dir(source), source)
+		if err != nil {
+			if ctx.Err() == nil {
+				s.logger.Warn("A pending conversion could not be checked", "error", err)
+			}
+			return nil
+		}
+		var reason string
+		checked, reason, err = s.checkCopy(ctx, analysis, source, target)
+		if checked == nil && ctx.Err() == nil {
+			s.logger.Warn("A pending conversion failed verification", "recording", id.String(), "reason", reason, "error", err)
+		}
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	info, err := os.Lstat(target)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		s.logger.Warn("A converted recording could not be inspected", "error", err)
+		return nil
+	}
+	if err == nil && !info.Mode().IsRegular() {
+		s.keep(ctx, id, "its copy is no longer a regular file", nil)
+		return nil
+	}
+	if err != nil || checked == nil || info.Size() != checked.Size() || !info.ModTime().Equal(checked.ModTime()) || !os.SameFile(info, checked) {
+		if _, err := s.db.Exec(ctx, "UPDATE live_recordings SET hevc = '' WHERE id = $1 AND hevc = 'pending'", id); err != nil {
+			s.logger.Warn("A converted recording could not be marked to convert again", "error", err)
+		}
+		return nil
+	}
+	// Playback may have started while the copy was being checked.
+	if s.playing(id) {
+		if _, err := s.db.Exec(ctx, "UPDATE live_recordings SET hevc = 'pending' WHERE id = $1 AND hevc = ''", id); err != nil {
+			s.logger.Warn("A converted recording could not be marked waiting", "error", err)
+			return nil
+		}
+		s.rememberCopy(id, checked)
+		s.logger.Info("A recording converted to HEVC is replaced once its playback stops", "recording", id.String())
+		return nil
+	}
+	return info
 }
 
 // replace puts the copy of recording id in dir in its file's place,
 // keeping its identifier, and so its played state, resume points and
 // commercials, and forgets what was learned of the file it replaced: its
 // analysis, keyframes and seek lookback, which playback learns again.
-func (s *Service) replace(ctx context.Context, dir string, id accounts.ID) {
+func (s *Service) replace(ctx context.Context, dir string, id accounts.ID, checked os.FileInfo) {
 	target := copyPath(dir, id)
 	var file string
 	var original int64
@@ -466,7 +522,11 @@ func (s *Service) replace(ctx context.Context, dir string, id accounts.ID) {
 		s.logger.Warn("A converted recording could not be read", "error", err)
 		return
 	}
-	converted := size(target)
+	info := s.readyCopy(ctx, id, filepath.Join(dir, file), target, checked)
+	if info == nil || ctx.Err() != nil {
+		return
+	}
+	converted := info.Size()
 	name := id.String() + ".mkv"
 	if err := os.Rename(target, filepath.Join(dir, name)); err != nil {
 		s.logger.Warn("A converted recording could not replace its original", "error", err)
@@ -474,9 +534,10 @@ func (s *Service) replace(ctx context.Context, dir string, id accounts.ID) {
 		s.keep(ctx, id, "its copy could not replace it", err)
 		return
 	}
-	if file != name {
-		_ = os.Remove(filepath.Join(dir, file))
-	}
+	// Once the rename has succeeded, finish updating the database even
+	// if the server is shutting down. Keep a separate original until then.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
 	tag, err := s.db.Exec(ctx, `UPDATE live_recordings SET file = $2, size = $3, original_size = $4, hevc = 'converted' WHERE id = $1`,
 		id, name, converted, original)
 	if err == nil && tag.RowsAffected() == 0 {
@@ -485,6 +546,10 @@ func (s *Service) replace(ctx context.Context, dir string, id accounts.ID) {
 	}
 	if err != nil {
 		s.logger.Warn("A converted recording could not be marked converted", "error", err)
+		return
+	}
+	if file != name {
+		_ = os.Remove(filepath.Join(dir, file))
 	}
 	s.forgetFile(ctx, id)
 	s.logger.Info("A recording was converted to HEVC", "recording", id.String(), "size", converted, "original", original)

@@ -95,14 +95,19 @@ func formerPositions(ctx context.Context, tx pgx.Tx, query string, args ...any) 
 // whose values follow columns, the first keys of them the table's key:
 // rows inserted, rows updated where a value changed, and the rows of the
 // list scope selects, of the table as t ($1 and on the arguments), that
-// are no longer given deleted. A list unchanged writes nothing: rows
-// given as they are stored are left out before the upsert, which would
-// still lock each one it skips, a WAL record and a dirty page each. The
-// rows go through a temporary table, dropped after; an empty list needs
-// none.
-func writeChanged(ctx context.Context, tx pgx.Tx, table string, keys int, columns []string, rows [][]any, scope string, args ...any) error {
+// are no longer given deleted. MERGE checks the values before taking
+// an update lock. ON CONFLICT DO UPDATE with a condition would still lock
+// each unchanged row, logging a WAL record and dirtying a page. The
+// caller holds the source lock and knows from formerPositions whether
+// there are any existing rows in this scope. A first import needs no
+// temporary table or comparison.
+func writeChanged(ctx context.Context, tx pgx.Tx, table string, keys int, columns []string, rows [][]any, existing int, scope string, args ...any) error {
 	if len(rows) == 0 {
 		_, err := tx.Exec(ctx, "DELETE FROM "+table+" t WHERE "+scope, args...)
+		return err
+	}
+	if existing == 0 {
+		_, err := tx.CopyFrom(ctx, pgx.Identifier{table}, columns, pgx.CopyFromRows(rows))
 		return err
 	}
 	staged := "staged_" + table
@@ -121,12 +126,13 @@ func writeChanged(ctx context.Context, tx pgx.Tx, table string, keys int, column
 	if _, err := tx.Exec(ctx, "DELETE FROM "+table+" t WHERE "+scope+" AND NOT EXISTS (SELECT 1 FROM "+staged+" s WHERE "+same+")", args...); err != nil {
 		return err
 	}
-	list := strings.Join(columns, ", ")
-	// The rows compared are the list's (scope), read through the table's
-	// key, rather than every source's.
-	if _, err := tx.Exec(ctx, "INSERT INTO "+table+" ("+list+") SELECT "+list+" FROM "+staged+" s WHERE NOT EXISTS (SELECT 1 FROM "+table+" t WHERE "+
-		scope+" AND "+same+" AND (t."+strings.Join(values, ", t.")+") IS NOT DISTINCT FROM (s."+strings.Join(values, ", s.")+")) ON CONFLICT ("+
-		strings.Join(key, ", ")+") DO UPDATE SET ("+strings.Join(values, ", ")+") = (excluded."+strings.Join(values, ", excluded.")+")", args...); err != nil {
+	// Scope the join to this list and compare values only once the keys
+	// match, so a hash join can store just keys and row locations.
+	incoming := "s." + strings.Join(values, ", s.")
+	if _, err := tx.Exec(ctx, "MERGE INTO "+table+" t USING "+staged+" s ON "+scope+" AND "+same+
+		" WHEN MATCHED AND (t."+strings.Join(values, ", t.")+") IS DISTINCT FROM ("+incoming+")"+
+		" THEN UPDATE SET ("+strings.Join(values, ", ")+") = ("+incoming+")"+
+		" WHEN NOT MATCHED BY TARGET THEN INSERT ("+strings.Join(columns, ", ")+") VALUES (s."+strings.Join(columns, ", s.")+")", args...); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, "DROP TABLE "+staged)

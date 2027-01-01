@@ -3,8 +3,7 @@
 // then, as the administrator in every language and at four widths, a few states a visit never
 // reaches (see `steps`). It fails with a list of what it found: a page that scrolls sideways or an
 // element past its edge, text running out of its box, a console error but those expected, a
-// serious or critical axe-core violation but those of axeAllowed, and a step's own check. See
-// README.md.
+// serious or critical axe-core violation, or a step's own check. See README.md.
 import { mkdir, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -581,19 +580,6 @@ const axeSource = await readFile(
 )
 /** The axe impacts that fail the sweep; the others are only counted. */
 const axeFailing = ['serious', 'critical']
-/**
- * The axe violations the sweep accepts, each with its reason: those of `rule` on an element
- * inside `within`, unless the element is a control or inside one, which must pass.
- */
-const axeAllowed = [
-  {
-    rule: 'color-contrast',
-    within: '[data-inactive]',
-    reason:
-      'the name, value or explanation of a disabled setting, dimmed as an inactive control, ' +
-      'which WCAG 1.4.3 exempts; the links and buttons of its row keep their contrast',
-  },
-]
 
 async function main() {
   const started = Date.now()
@@ -838,7 +824,7 @@ class Sweep {
     this.badInvite = badInvite
     this.findings = []
     this.visits = 0
-    /** The axe violations seen, by rule and impact: nodes, and those axeAllowed accepts. */
+    /** Number of nodes reported by axe, by rule and impact. */
     this.axeCounts = new Map()
   }
 
@@ -1042,21 +1028,15 @@ class Sweep {
     )
   }
 
-  /**
-   * Runs axe-core in the page and counts what it finds; returns, as findings, the serious and
-   * critical violations no entry of axeAllowed accepts.
-   */
+  /** Count all axe violations and report every serious or critical one. */
   async axe(page) {
     await page.evaluate(axeSource)
-    const nodes = await page.evaluate(axeInPage, axeAllowed)
+    const nodes = await page.evaluate(axeInPage)
     const found = []
     for (const node of nodes) {
       const key = `${node.rule} (${node.impact})`
-      const count = this.axeCounts.get(key) ?? { nodes: 0, allowed: 0 }
-      count.nodes++
-      if (node.allowed) count.allowed++
-      this.axeCounts.set(key, count)
-      if (node.allowed || !axeFailing.includes(node.impact)) continue
+      this.axeCounts.set(key, (this.axeCounts.get(key) ?? 0) + 1)
+      if (!axeFailing.includes(node.impact)) continue
       found.push({
         kind: 'axe',
         detail: `${node.rule}, ${node.name}: ${node.message}`,
@@ -1071,7 +1051,7 @@ class Sweep {
     if (this.axeCounts.size === 0) return 'no violation'
     return [...this.axeCounts.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([key, count]) => `${key} ${count.nodes} nodes, ${count.allowed} allowed`)
+      .map(([key, count]) => `${key} ${count} nodes`)
       .join('; ')
   }
 
@@ -1430,16 +1410,9 @@ function inspect(language) {
   return { found, links: [...new Set(links)] }
 }
 
-/**
- * Runs in the page, once axe-core is in it: a node of each violation, named by its tag and text,
- * with its message and whether an entry of `allowed` accepts it. A control, or what is inside
- * one, is never accepted: only the text around it.
- */
-async function axeInPage(allowed) {
+/** Run in the page and name each reported element by its tag and text. */
+async function axeInPage() {
   const result = await window.axe.run(document, { resultTypes: ['violations'] })
-  const control =
-    'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), ' +
-    'textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
   return result.violations.flatMap((violation) =>
     violation.nodes.map((node) => {
       const path = node.target.length === 1 ? String(node.target[0]) : null
@@ -1455,12 +1428,6 @@ async function axeInPage(allowed) {
         name: `<${tag}>${text ? ` "${text.length > 60 ? `${text.slice(0, 57)}…` : text}"` : ''}`,
         message: checks.find((check) => check.message)?.message ?? violation.help,
         path,
-        allowed: allowed.some(
-          (entry) =>
-            entry.rule === violation.id &&
-            element?.closest(entry.within) &&
-            !element.closest(control),
-        ),
       }
     }),
   )

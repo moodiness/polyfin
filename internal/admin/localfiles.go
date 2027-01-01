@@ -715,8 +715,8 @@ func (h *handler) setFolderEpisodes(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Episodes []struct {
-			Path    string `json:"path"`
-			Episode string `json:"episode"`
+			Path    string  `json:"path"`
+			Episode *string `json:"episode"`
 		} `json:"episodes"`
 	}
 	if !decode(w, r, &body) {
@@ -724,7 +724,13 @@ func (h *handler) setFolderEpisodes(w http.ResponseWriter, r *http.Request) {
 	}
 	changes := make([]localfiles.EpisodeChange, 0, len(body.Episodes))
 	for _, e := range body.Episodes {
-		changes = append(changes, localfiles.EpisodeChange{Path: e.Path, Episode: e.Episode})
+		// An explicit empty string removes an assignment. A missing or
+		// null value must not erase the episodes already given.
+		if e.Episode == nil {
+			h.answerFailure(w, r, localfiles.ErrInvalidEpisode)
+			return
+		}
+		changes = append(changes, localfiles.EpisodeChange{Path: e.Path, Episode: *e.Episode})
 	}
 	err := h.Folders.SetEpisodes(context.WithoutCancel(r.Context()), id, changes)
 	h.answerFolder(w, r, scope, id, err)

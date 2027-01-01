@@ -55,10 +55,15 @@ func sharingOverDLNA(t *testing.T) dlnaSetup {
 // shareOverDLNA turns sharing over DLNA on for s, and serves its routes.
 func shareOverDLNA(t *testing.T, s testServer) dlnaSetup {
 	t.Helper()
+	return shareOverDLNAWithPlayer(t, s, s.handler)
+}
+
+func shareOverDLNAWithPlayer(t *testing.T, s testServer, player dlna.Player) dlnaSetup {
+	t.Helper()
 	s.setting(t, func(settings *accounts.Settings) { settings.DLNA = true })
 	service := dlna.Start(t.Context(), dlna.Options{HTTP: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8096}, ServerID: testServerID,
 		DB: s.pool, Settings: s.store.Settings, Changed: s.store.SettingsChanged, User: s.store.User, Signer: s.handler.Playback.Signer(),
-		Library: s.library, Player: s.handler, Version: "test", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		Library: s.library, Player: player, Version: "test", Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	handler := service.Handler()
 	site := httptest.NewServer(handler)
 	t.Cleanup(site.Close)

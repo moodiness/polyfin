@@ -172,8 +172,8 @@ func under(rel string, skipped []string) bool {
 
 // claim marks a scan of the folder under way, done under ctx; it reports
 // false when one already is. The scan's context ends with release, or
-// when the folder's scan is stopped (see hold). The scans count in the
-// metrics, not the claims of hold.
+// when the folder's scan is stopped (see HoldScans). The scans count in
+// the metrics, not the claims of HoldScans.
 func (s *Service) claim(ctx context.Context, id accounts.ID) (scanCtx context.Context, release func(), ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -193,10 +193,9 @@ func (s *Service) claim(ctx context.Context, id accounts.ID) (scanCtx context.Co
 	}, true
 }
 
-// hold stops the scan of the folder under way, waits for it to end, and
-// keeps the folder from being scanned until release: what it holds
-// changes meanwhile.
-func (s *Service) hold(id accounts.ID) (release func()) {
+// HoldScans stops the folder's current scan and waits for it to end.
+// Call release after changing or removing the folder to allow scans again.
+func (s *Service) HoldScans(id accounts.ID) (release func()) {
 	for {
 		_, release, ok := s.claim(context.Background(), id)
 		if ok {
