@@ -2651,17 +2651,34 @@ func (s *Service) describe(ctx context.Context, v view, r record, shared bool) (
 // title and the one whose description completed it, if any (see
 // completed).
 func (s *Service) describeBy(ctx context.Context, v view, r record, shared bool) (meta stremio.Meta, by, completedBy installed, ok bool) {
-	for _, candidate := range describers(v, r, shared) {
+	meta, by, completedBy, ok, _ = s.describeFrom(ctx, v, r, shared, describers(v, r, shared))
+	return
+}
+
+// describeFrom also tells a background refresh to retry if a temporary
+// failure left the title without a description. A later addon can still
+// supply it, even when the first server is down.
+func (s *Service) describeFrom(ctx context.Context, v view, r record, shared bool, candidates []installed) (meta stremio.Meta, by, completedBy installed, ok, retry bool) {
+	for _, candidate := range candidates {
 		kept, err := s.keptMeta(ctx, candidate, r.Meta.Type, r.Meta.ID)
 		if err == nil {
 			meta, completedBy = s.completed(ctx, v, r, candidate, kept, shared)
-			return meta, candidate, completedBy, true
+			return meta, candidate, completedBy, true, false
 		}
 		if !notOwn(candidate, err) {
+			retry = retry || temporaryDescriptionFailure(err)
 			s.logger.Debug("An addon could not describe a title", "addon", candidate.addon.LogName(), "error", err)
 		}
 	}
-	return stremio.Meta{}, installed{}, installed{}, false
+	return stremio.Meta{}, installed{}, installed{}, false, retry
+}
+
+func temporaryDescriptionFailure(err error) bool {
+	switch stremio.FailureOf(err) {
+	case stremio.FailureRateLimited, stremio.FailureTimeout, stremio.FailureUnreachable, stremio.FailureServerError:
+		return true
+	}
+	return errors.Is(err, errLookupPaused)
 }
 
 // notOwn reports whether err tells that a local folder or an IPTV source

@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.188.0':
+          'Wenn ein Addon vorübergehend ausfällt, versucht Polyfin nach zehn Minuten erneut, die Folgen für „Als Nächstes“ und „Demnächst“ zu laden. Die Prüfung von Sendern mit mehreren Programmführern geht schneller.',
         '0.187.0':
           'Die gewählte Version startet, während andere Add-ons noch suchen. Titelseiten benötigen weniger Datenbankabfragen. Wenn du eine abgebrochene Aufnahme erneut planst, gelten deine neuen Einstellungen.',
         '0.186.0':

@@ -625,7 +625,8 @@ func TestExpiredGuideSwitchesAllAutomaticStreamsOfAStation(t *testing.T) {
 	e.setting(func(s *accounts.Settings) { s.LiveTvRefreshHours = 12 })
 	key := e.tvCatalog(scope, tvChannel("one", "News"), tvChannel("two", "News HD"), tvChannel("pin", "News"))
 	first := newGuideServer(t, `<tv><channel id="local"><display-name>News</display-name></channel>`+
-		programme("local", now.Add(-time.Hour), now.Add(time.Hour), "Local")+`</tv>`)
+		programme("local", now.Add(-time.Hour), now.Add(time.Hour), "Local")+
+		programme("local", now, now.Add(30*time.Minute), "Bulletin")+`</tv>`)
 	second := newGuideServer(t, `<tv><channel id="local"><display-name>News</display-name></channel>`+
 		programme("local", now, now.Add(3*time.Hour), "Afternoon")+
 		programme("other", now, now.Add(24*time.Hour), "Other")+`</tv>`)
@@ -635,6 +636,14 @@ func TestExpiredGuideSwitchesAllAutomaticStreamsOfAStation(t *testing.T) {
 	}
 	if _, err := e.service.SetMapping(ctx, scope, key, itemID(channelKey("pin")), &saved.Guides[0].ID, new("local")); err != nil {
 		t.Fatal(err)
+	}
+	// The bulletin ended, but the earlier local programme is still on air.
+	c, err := e.addons.LiveCatalogOf(ctx, scope, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := useAvailableGuide(ctx, e.service.db, c, now.Add(30*time.Minute)); err != nil || len(changed) != 0 {
+		t.Fatalf("overlapping programmes: changed %v, %v", changed, err)
 	}
 	at.advance(2 * time.Hour)
 	for _, want := range []bool{true, false} {

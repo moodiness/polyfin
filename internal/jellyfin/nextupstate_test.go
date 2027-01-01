@@ -41,7 +41,7 @@ func (s testServer) refreshNextUp(t *testing.T) {
 // followedShows is an addon of series "Show N" whose episodes a test sets
 // and changes, with their genres, which counts the requests for their
 // descriptions, those under way at once, and can hold them or refuse them
-// for its rate.
+// for its rate, or answer with a chosen HTTP status.
 type followedShows struct {
 	mu       sync.Mutex
 	episodes map[int][]stremio.Video
@@ -50,6 +50,7 @@ type followedShows struct {
 	running  atomic.Int32
 	most     atomic.Int32
 	refuse   atomic.Bool
+	status   atomic.Int32
 	// gate, when set, holds each request for a description until closed.
 	gate chan struct{}
 }
@@ -125,6 +126,10 @@ func newFollowedShows(t *testing.T, count int, clock func() time.Time, setup fun
 			if f.refuse.Load() {
 				w.Header().Set("Retry-After", "120")
 				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			if status := f.status.Load(); status != 0 {
+				w.WriteHeader(int(status))
 				return
 			}
 			i, _ := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(path, "/meta/series/tt7"), ".json"))
@@ -364,6 +369,75 @@ func TestTheRefreshReadsNewEpisodesInItsLane(t *testing.T) {
 	}
 	if got, _ := x.list(t, "/Shows/NextUp"); !slices.Equal(got, want) {
 		t.Errorf("Next Up after the pause: %q, want %q", got, want)
+	}
+}
+
+// A temporary outage must not postpone a new episode for the full
+// refresh interval, even for a favorite with no description yet.
+func TestNextUpRetriesAfterAnAddonOutage(t *testing.T) {
+	t.Parallel()
+	clock := &testClock{}
+	start := clock.now()
+	first := episode(0, 1, start.Add(-24*time.Hour))
+	x, f := newFollowedShows(t, 2, clock.now, func(f *followedShows) {
+		f.set(0, first)
+		f.set(1, episode(1, 1, start.Add(36*time.Hour)))
+	})
+	x.played(t, "Show 0", "S1E1", start.Add(-time.Hour))
+	x.refreshNextUp(t)
+	f.set(0, first, episode(0, 2, start.Add(3*time.Hour)))
+	clock.move(13 * time.Hour)
+	if _, err := x.handler.Options.UserData.Change(t.Context(), x.member.ID, []userdata.Item{{ID: mustID(t, x.series["Show 1"])}},
+		func(d *userdata.Data) { d.Favorite = true }); err != nil {
+		t.Fatal(err)
+	}
+	f.status.Store(http.StatusServiceUnavailable)
+	asked := f.metas.Load()
+	x.refreshNextUp(t)
+	if n := f.metas.Load() - asked; n != 2 {
+		t.Fatalf("outage: %d requests, want one per series", n)
+	}
+	f.status.Store(0)
+	clock.move(9 * time.Minute)
+	x.refreshNextUp(t)
+	if f.metas.Load() != asked+2 {
+		t.Fatal("retried the unavailable addon too soon")
+	}
+	clock.move(2 * time.Minute)
+	x.refreshNextUp(t)
+	if n := f.metas.Load() - asked; n != 4 {
+		t.Fatalf("after recovery: %d requests, want one retry per series", n)
+	}
+	if got, _ := x.list(t, "/Shows/NextUp"); !slices.Equal(got, []string{"Show 0 S1E2"}) {
+		t.Errorf("after recovery: Next Up %q, want the new episode", got)
+	}
+	if got, _ := x.list(t, "/Shows/Upcoming"); !slices.Contains(got, "Show 1 S1E1") {
+		t.Errorf("after recovery: Upcoming %q, want the new favorite", got)
+	}
+}
+
+// A definitive "not found" answer must not turn a routine check into
+// another request every ten minutes.
+func TestNextUpDoesNotRetryNotFoundEarly(t *testing.T) {
+	t.Parallel()
+	clock := &testClock{}
+	start := clock.now()
+	x, f := newFollowedShows(t, 1, clock.now, func(f *followedShows) {
+		f.set(0, episode(0, 1, start.Add(-24*time.Hour)))
+	})
+	x.played(t, "Show 0", "S1E1", start.Add(-time.Hour))
+	x.refreshNextUp(t)
+	f.status.Store(http.StatusNotFound)
+	asked := f.metas.Load()
+	clock.move(13 * time.Hour)
+	x.refreshNextUp(t)
+	if f.metas.Load() != asked+1 {
+		t.Fatal("expected a routine check")
+	}
+	clock.move(11 * time.Minute)
+	x.refreshNextUp(t)
+	if f.metas.Load() != asked+1 {
+		t.Fatal("retried a missing title as though the server were down")
 	}
 }
 

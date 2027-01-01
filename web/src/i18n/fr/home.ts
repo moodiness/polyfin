@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.188.0':
+          'Après une panne temporaire d’une extension, Polyfin réessaie de récupérer les épisodes au bout de dix minutes pour «\u202fÀ suivre\u202f» et «\u202fÀ venir\u202f». La vérification des chaînes qui ont plusieurs guides TV est plus rapide.',
         '0.187.0':
           'La version choisie démarre pendant que les autres extensions poursuivent leur recherche. Les fiches demandent moins de lectures en base. Si vous reprogrammez un enregistrement annulé, vos nouveaux réglages sont pris en compte.',
         '0.186.0':

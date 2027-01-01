@@ -165,6 +165,9 @@ func useAvailableGuide(ctx context.Context, db guideUpdater, c addons.LiveCatalo
 	// Keep the channel IDs together through the guide lookup, then update
 	// by the full mapping key. Joining on the XMLTV ID alone can compare
 	// every mapping with every expired channel on a fresh catalog.
+	// Read each station's schedule backwards through the starts_at index.
+	// One future or ongoing programme is enough. An earlier programme can
+	// still be on air after a later, shorter one has ended.
 	var guides []accounts.ID
 	err := db.QueryRow(ctx, `WITH mapped AS (
 			SELECT m.guide_id, m.xmltv_id, g.generation, array_agg(m.channel_id) AS channels FROM live_guide_maps m
@@ -172,8 +175,9 @@ func useAvailableGuide(ctx context.Context, db guideUpdater, c addons.LiveCatalo
 			WHERE m.addon_id = $1 AND m.catalog_type = $2 AND m.catalog_id = $3 AND NOT m.manual
 			GROUP BY m.guide_id, m.xmltv_id, g.generation
 		), expired AS MATERIALIZED (
-			SELECT * FROM mapped m WHERE NOT EXISTS (SELECT FROM live_guide_programmes p
-				WHERE p.guide_id = m.guide_id AND p.generation = m.generation AND p.xmltv_id = m.xmltv_id AND p.ends_at > $4)
+			SELECT * FROM mapped m WHERE (SELECT p.ends_at FROM live_guide_programmes p
+				WHERE p.guide_id = m.guide_id AND p.generation = m.generation AND p.xmltv_id = m.xmltv_id AND p.ends_at > $4
+				ORDER BY p.starts_at DESC LIMIT 1) IS NULL
 		), replacements AS MATERIALIZED (
 			SELECT e.guide_id, e.xmltv_id, unnest(e.channels) AS channel_id, replacement.* FROM expired e
 			CROSS JOIN LATERAL (
