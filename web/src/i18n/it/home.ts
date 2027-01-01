@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.188.0':
+          'Se un componente aggiuntivo è temporaneamente indisponibile, dopo dieci minuti Polyfin riprova a caricare gli episodi per «Prossimo» e «In arrivo». Il controllo dei canali con più guide TV è più veloce.',
         '0.187.0':
           'Avvia la versione scelta mentre gli altri componenti aggiuntivi continuano la ricerca. Le schede richiedono meno letture dal database. Se riprogrammi una registrazione annullata, vengono applicate le nuove impostazioni.',
         '0.186.0':

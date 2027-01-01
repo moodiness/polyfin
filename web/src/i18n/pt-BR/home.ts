@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.188.0':
+          'Se um complemento ficar temporariamente indisponível, o Polyfin tenta carregar os episódios de “A seguir” e “Em breve” de novo após dez minutos. A verificação de canais com vários guias de TV ficou mais rápida.',
         '0.187.0':
           'Inicie a versão escolhida enquanto os outros complementos continuam a busca. As fichas exigem menos consultas ao banco de dados. Ao reagendar uma gravação cancelada, as novas configurações são aplicadas.',
         '0.186.0':

@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.188.0':
+          'If an addon is temporarily unavailable, Polyfin tries again after ten minutes to load episodes for Next Up and Upcoming. Checking channels with multiple TV guides is faster.',
         '0.187.0':
           'Start the version you picked while other addons are still searching. Title pages need fewer database reads, and scheduling a cancelled recording again uses your new settings.',
         '0.186.0':

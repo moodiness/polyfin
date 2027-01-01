@@ -252,4 +252,11 @@ func TestNextUpStatementsStayWithinABudget(t *testing.T) {
 	if individual != 0 || batches != 1 {
 		t.Errorf("refresh of %d series: %d individual reads, %d batches", series, individual, batches)
 	}
+	counter.reset()
+	if worked, err := options.Library.UpdateNextUp(t.Context()); err != nil || worked != 0 {
+		t.Fatalf("idle refresh worked on %d series: %v", worked, err)
+	}
+	if n := counter.statements.Load(); n > 1 {
+		t.Errorf("idle refresh ran %d statements, want at most one", n)
+	}
 }

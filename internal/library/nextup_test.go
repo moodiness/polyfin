@@ -1,6 +1,8 @@
 package library
 
 import (
+	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -10,6 +12,57 @@ import (
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/userdata"
 )
+
+// RefreshNextUp starts another round immediately while UpdateNextUp
+// reports progress. An unreadable account must not keep it spinning.
+func TestNextUpWaitsWhenAnAccountCannotBeRead(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := t.Context()
+	e.exec([]any{`INSERT INTO next_up_series (user_id, series_id, watched_at)
+		VALUES ($1, gen_random_uuid(), now()), ($2, gen_random_uuid(), NULL)`, e.member.ID, e.admin.ID})
+	unavailable := errors.New("account read failed")
+	e.service.UseUsers(func(ctx context.Context, id accounts.ID) (accounts.User, error) {
+		if id == e.member.ID {
+			return accounts.User{}, unavailable
+		}
+		return e.users.User(ctx, id)
+	})
+	if n, err := e.service.UpdateNextUp(ctx); n != 1 || !errors.Is(err, unavailable) {
+		t.Fatalf("mixed batch: %d rows, %v", n, err)
+	}
+	if n, err := e.service.UpdateNextUp(ctx); n != 0 || !errors.Is(err, unavailable) {
+		t.Fatalf("unreadable account: %d rows, %v", n, err)
+	}
+	e.service.UseUsers(e.users.User)
+	if n, err := e.service.UpdateNextUp(ctx); n != 1 || err != nil {
+		t.Fatalf("account available again: %d rows, %v", n, err)
+	}
+}
+
+// Routine checks wait for the modified series, even when only one
+// change remains. A deferred retry must not block a routine check.
+func TestNextUpPicksPendingChangesBeforeRoutineChecks(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.service.UseUsers(e.users.User)
+	e.exec([]any{`INSERT INTO next_up_series (user_id, series_id, watched_at)
+			SELECT $1, gen_random_uuid(), now() - i * interval '1 minute' FROM generate_series(1, $2::int) i`, e.member.ID, nextUpBatch + 1},
+		[]any{`INSERT INTO next_up_series (user_id, series_id, stale, check_at) VALUES
+			($1, gen_random_uuid(), false, now() - interval '1 day'),
+			($1, gen_random_uuid(), true, now() + interval '1 day')`, e.member.ID})
+	for i, want := range []int{nextUpBatch, 1, 1, 0} {
+		if n, err := e.service.UpdateNextUp(t.Context()); err != nil || n != want {
+			t.Fatalf("round %d: %d rows, %v, want %d", i, n, err, want)
+		}
+		if i < 2 && e.count("SELECT count(*) FROM next_up_series WHERE NOT stale") != 1 {
+			t.Fatalf("routine check ran in round %d", i)
+		}
+	}
+	if e.count("SELECT count(*) FROM next_up_series WHERE stale AND check_at > now()") != 1 {
+		t.Fatal("retried a series before it was due")
+	}
+}
 
 // A row worked out from a series' episodes and the user's data of them:
 // the next episode, specials left out, whatever its resume point; the one

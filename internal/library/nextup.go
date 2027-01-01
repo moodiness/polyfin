@@ -447,11 +447,11 @@ func (s *Service) workOut(ctx context.Context, user accounts.User, rows []nextUp
 	if err != nil {
 		return err
 	}
-	var paused map[accounts.ID]bool
+	var retry map[accounts.ID]bool
 	if fetch {
 		// The refresh needs the same series records as the listing,
 		// but must still be able to open a series at its provider.
-		paused = s.nextUpFetchAll(ahead, v, rows)
+		retry = s.nextUpFetchAll(ahead, v, rows)
 	}
 	kept := describedOnly(ahead)
 	found := s.listAll(kept, v, series)
@@ -478,7 +478,7 @@ func (s *Service) workOut(ctx context.Context, user accounts.User, rows []nextUp
 			found[i] = nil
 			continue
 		}
-		if l == nil && (!fetch || paused[id]) {
+		if l == nil && (!fetch || retry[id]) {
 			// Tried again later, by the refresh.
 			if fetch {
 				batch.Queue("UPDATE next_up_series SET check_at = $3 WHERE user_id = $1 AND series_id = $2 AND changes = $4",
@@ -500,7 +500,7 @@ func (s *Service) workOut(ctx context.Context, user accounts.User, rows []nextUp
 			ids[j], at[j] = u.ID, u.At
 		}
 		check := nextUpCheck(n, len(outlines) > 0, now)
-		if paused[id] {
+		if retry[id] {
 			check = now.Add(nextUpRetry)
 		}
 		batch.Queue(`UPDATE next_up_series SET stale = changes <> $3, watched_at = $4, played = $5, next_id = $6, next_date = $7,
