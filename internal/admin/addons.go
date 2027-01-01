@@ -1106,6 +1106,16 @@ func (h *handler) removeAddon(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if scope.Owner == nil && h.Folders != nil {
+		current, err := h.Addons.Find(r.Context(), id)
+		if h.answerFailure(w, r, err) {
+			return
+		}
+		if current.Local() {
+			// A scan must finish before its folder and files disappear.
+			defer h.Folders.HoldScans(id)()
+		}
+	}
 	addon, err := h.Addons.Remove(r.Context(), scope, id)
 	if addonError(w, err) {
 		return

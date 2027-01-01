@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.187.0':
+          'La version choisie démarre pendant que les autres extensions poursuivent leur recherche. Les fiches demandent moins de lectures en base. Si vous reprogrammez un enregistrement annulé, vos nouveaux réglages sont pris en compte.',
         '0.186.0':
           'La recherche, les catalogues regroupés et les listes intelligentes réunissent les fiches du même film ou de la même série. Quand un catalogue relie IMDb à TMDB, les versions associées aux deux identifiants sont accessibles sur la même fiche.',
         '0.185.0':

@@ -18,12 +18,12 @@ import (
 
 // newPlaylistImportsAPI serves the admin API with playlist imports, and a
 // Spotify app saved; configure, if any, completes the settings.
-func newPlaylistImportsAPI(t *testing.T, configure func(*accounts.Settings)) testAPI {
+func newPlaylistImportsAPI(t *testing.T, client *http.Client, configure func(*accounts.Settings)) testAPI {
 	t.Helper()
 	api := newTestAPI(t, 10, func(o *Options, deps testDeps) {
 		logger := slog.New(slog.DiscardHandler)
 		imports := playlistimport.New(playlistimport.Options{DB: deps.pool, Playlists: playlists.New(deps.pool), Accounts: o.Accounts,
-			Songs: library.New(deps.pool, deps.addons, deps.client, logger, o.Accounts.Settings), Logger: logger, Version: "test"})
+			Songs: library.New(deps.pool, deps.addons, deps.client, logger, o.Accounts.Settings), Logger: logger, Version: "test", Client: client})
 		t.Cleanup(imports.Close)
 		o.PlaylistImports = imports
 	})
@@ -43,7 +43,7 @@ func newPlaylistImportsAPI(t *testing.T, configure func(*accounts.Settings)) tes
 // the saved playlist in place.
 func TestPlaylistFileImportFromPreviewToDeletion(t *testing.T) {
 	t.Parallel()
-	api := newPlaylistImportsAPI(t, nil)
+	api := newPlaylistImportsAPI(t, nil, nil)
 	owner, other := api.signedIn("alex", false), api.signedIn("sam", false)
 	const base = "/account/playlist-imports"
 	const csv = "Title,Artist\nFirst,North\nSecond,South\n"
@@ -117,12 +117,12 @@ func TestSpotifyReturnsToThePublicAddress(t *testing.T) {
 		}
 		return status, u.Query().Get("redirect_uri")
 	}
-	public := newPlaylistImportsAPI(t, func(s *accounts.Settings) { s.PublicAddress = "https://polyfin.example" })
+	public := newPlaylistImportsAPI(t, nil, func(s *accounts.Settings) { s.PublicAddress = "https://polyfin.example" })
 	if status, redirect := returnTo(public, "http://192.168.1.20:8096/admin/me/account/spotify"); status != http.StatusOK ||
 		redirect != "https://polyfin.example/admin/me/account/spotify" {
 		t.Errorf("with a public address: %d, returns to %q", status, redirect)
 	}
-	none := newPlaylistImportsAPI(t, nil)
+	none := newPlaylistImportsAPI(t, nil, nil)
 	if status, redirect := returnTo(none, "https://music.example/admin/me/account/spotify"); status != http.StatusOK ||
 		redirect != "https://music.example/admin/me/account/spotify" {
 		t.Errorf("without a public address: %d, returns to %q", status, redirect)
@@ -132,7 +132,7 @@ func TestSpotifyReturnsToThePublicAddress(t *testing.T) {
 // A file larger than playlistimport.MaxFileBytes is refused as it is read.
 func TestATooLargePlaylistFileIsRefused(t *testing.T) {
 	t.Parallel()
-	b := newPlaylistImportsAPI(t, nil).signedIn("alex", false)
+	b := newPlaylistImportsAPI(t, nil, nil).signedIn("alex", false)
 	request, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, b.api.url+"/admin/api/account/playlist-imports/file?name=a.csv",
 		bytes.NewReader(make([]byte, playlistimport.MaxFileBytes+1)))
 	response, err := b.client.Do(request)

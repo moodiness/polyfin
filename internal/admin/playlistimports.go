@@ -441,19 +441,29 @@ func playlistImportEntryOf(r playlistimport.Row) playlistImportEntryJSON {
 	return j
 }
 
+// playlistEntryPath rejects positions outside a playlist before binding
+// them to the database's integer column, even on 64-bit servers.
+func playlistEntryPath(w http.ResponseWriter, r *http.Request) (accounts.ID, int, bool) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return id, 0, false
+	}
+	position, err := strconv.Atoi(r.PathValue("position"))
+	if err != nil || position < 0 || position >= playlistimport.MaxEntries {
+		writeError(w, http.StatusNotFound, "not_found")
+		return id, 0, false
+	}
+	return id, position, true
+}
+
 // searchPlaylistImportSongs answers the songs a search (q) finds for the
 // user of an import being checked, for them to pick one as an entry's.
 func (h *handler) searchPlaylistImportSongs(w http.ResponseWriter, r *http.Request) {
 	if !h.playlistImportsOffered(w) {
 		return
 	}
-	id, ok := pathID(w, r, "id")
+	id, position, ok := playlistEntryPath(w, r)
 	if !ok {
-		return
-	}
-	position, err := strconv.Atoi(r.PathValue("position"))
-	if err != nil || position < 0 {
-		writeError(w, http.StatusNotFound, "not_found")
 		return
 	}
 	term := strings.TrimSpace(r.URL.Query().Get("q"))
@@ -527,13 +537,8 @@ func (h *handler) choosePlaylistImportEntry(w http.ResponseWriter, r *http.Reque
 	if !h.playlistImportsOffered(w) {
 		return
 	}
-	id, ok := pathID(w, r, "id")
+	id, position, ok := playlistEntryPath(w, r)
 	if !ok {
-		return
-	}
-	position, err := strconv.Atoi(r.PathValue("position"))
-	if err != nil || position < 0 {
-		writeError(w, http.StatusNotFound, "not_found")
 		return
 	}
 	var body struct {

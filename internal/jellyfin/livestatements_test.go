@@ -46,7 +46,7 @@ func TestLiveTvRequestsRepeatNoStatement(t *testing.T) {
 		once []string
 	}{
 		{"/Items/" + channels.Items[i].Id + "?userId=" + user, []string{"FROM iptv_lineup", "iptv_sources i JOIN addons", "xmin FROM items",
-			"FROM live_guides WHERE"}, []string{"SELECT key, data FROM items WHERE id"}},
+			"FROM live_guides WHERE"}, []string{"key, data FROM items WHERE id"}},
 		{page, []string{"xmin FROM items", "FROM iptv_lineup"}, nil},
 		{search, []string{"xmin FROM items", "search IS NULL"}, []string{"p.search LIKE"}},
 	} {

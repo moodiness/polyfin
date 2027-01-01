@@ -95,6 +95,15 @@ func TestAPlaylistEntrysSongIsSearchedAndPicked(t *testing.T) {
 			t.Errorf("search %q: %d %v", term, status, body)
 		}
 	}
+	for _, position := range []string{"-1", "1", "2147483648"} {
+		entry := base + "/entries/" + position
+		if status, _, _ := alex.call(http.MethodGet, entry+"/songs?q=Velmor", nil); status != http.StatusNotFound {
+			t.Errorf("search missing entry %s: %d", position, status)
+		}
+		if status, _, _ := alex.call(http.MethodPut, entry, map[string]bool{"leftOut": true}); status != http.StatusNotFound {
+			t.Errorf("skip missing entry %s: %d", position, status)
+		}
+	}
 	if status, body := search(sam, "Velmor"); status != http.StatusNotFound {
 		t.Errorf("another user's search: %d %v", status, body)
 	}

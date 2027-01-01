@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.187.0':
+          'Die gewählte Version startet, während andere Add-ons noch suchen. Titelseiten benötigen weniger Datenbankabfragen. Wenn du eine abgebrochene Aufnahme erneut planst, gelten deine neuen Einstellungen.',
         '0.186.0':
           'Die Suche, zusammengeführte Kataloge und intelligente Listen fassen gleiche Filme und Serien zusammen. Verknüpft ein Katalog IMDb und TMDB, findest du die Versionen beider Kennungen beim selben Titel.',
         '0.185.0':

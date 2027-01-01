@@ -420,6 +420,61 @@ func TestListingAgainWritesNothing(t *testing.T) {
 	}
 }
 
+func TestSavedItemForgetsTheOldestRecordWhenFull(t *testing.T) {
+	t.Parallel()
+	var item savedItem
+	for hash := uint64(1); hash <= savedPerItem; hash++ {
+		item.remember(hash)
+		item.remember(hash)
+		if hash <= savedInline && item.older != nil {
+			t.Fatal("allocated extra space for a short list")
+		}
+	}
+	item.remember(1)
+	item.remember(savedPerItem + 1)
+	if item.knows(1) {
+		t.Error("still remembers the oldest record")
+	}
+	for hash := uint64(2); hash <= savedPerItem+1; hash++ {
+		if !item.knows(hash) {
+			t.Errorf("forgot record %d", hash)
+		}
+	}
+}
+
+// Several libraries can list the same films. Once each catalog's record
+// is known, listing all eight again must not lock the shared rows.
+func TestEightCatalogsCanShareTheSameFilmsWithoutLockingThemAgain(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	addon := listingAddon()
+	addon.manifest.Catalogs = nil
+	for i := range 8 {
+		c := stremio.Catalog{Type: "movie", ID: fmt.Sprintf("list%d", i), Name: fmt.Sprintf("List %d", i)}
+		addon.manifest.Catalogs = append(addon.manifest.Catalogs, c)
+		addon.catalogs["movie/"+c.ID] = slices.Clone(addon.catalogs["movie/top"])
+	}
+	e.install(addons.Shared(), addon)
+	list := func() []accounts.ID {
+		t.Helper()
+		var ids []accounts.ID
+		for _, c := range addon.manifest.Catalogs {
+			got := e.listed(e.member, c.Name)
+			if len(got) != 5 || ids != nil && !slices.Equal(ids, got) {
+				t.Fatalf("films in %s: %v, previous %v", c.Name, got, ids)
+			}
+			ids = got
+		}
+		return ids
+	}
+	ids := list()
+	before := e.itemVersions(ids)
+	list()
+	if after := e.itemVersions(ids); !maps.Equal(before, after) {
+		t.Errorf("films written or locked a second time: %v, then %v", before, after)
+	}
+}
+
 // A save leaves out only what is stored as it saved it: a row another
 // writer changed or deleted behind its back, without telling, is saved
 // again by the next listing.

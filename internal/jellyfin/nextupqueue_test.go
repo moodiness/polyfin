@@ -131,6 +131,9 @@ func TestHomeRowsQueueBuildsNoViewOfItsOwn(t *testing.T) {
 		if views := counter.sentMatching(buildsViews); views > 2 {
 			t.Errorf("%s and its queue: %d statements building views, want 2 at most, the row's", path, views)
 		}
+		if reads := counter.matching("SELECT key, data FROM items WHERE id ="); reads != 0 {
+			t.Errorf("%s and its queue: %d individual title reads", path, reads)
+		}
 	}
 	if got := rs.addon.requests(); !maps.Equal(got, asked) {
 		t.Errorf("the queues asked %v, want %v", got, asked)

@@ -299,7 +299,7 @@ func (s *Service) played(w http.ResponseWriter, r *http.Request) (Play, bool) {
 		w.WriteHeader(http.StatusNotFound)
 		return Play{}, false
 	}
-	play := Play{Device: c.device, User: c.user, Item: item, Profile: c.profile, Converted: r.URL.Query().Get("c") == "1"}
+	play := Play{Device: c.device, User: c.user, Item: item, Profile: c.profile, Converted: r.URL.Query().Get("c") == "1", store: s.store}
 	if raw := r.Header.Get("TimeSeekRange.dlna.org"); raw != "" {
 		start, ok := parseTimeSeek(raw)
 		if !ok {
@@ -388,7 +388,13 @@ func parseNPT(text string) (time.Duration, bool) {
 		}
 		total = total*60 + value
 	}
-	return time.Duration(total * float64(time.Second)), true
+	// ParseFloat also accepts NaN and infinity. Only a finite NPT that
+	// fits in a duration can be passed to the player.
+	nanos := total * float64(time.Second)
+	if !(nanos >= 0 && nanos < 1<<63) {
+		return 0, false
+	}
+	return time.Duration(nanos), true
 }
 
 // NPT writes a duration as a normal play time, H:MM:SS.mmm.
@@ -399,16 +405,20 @@ func NPT(d time.Duration) string {
 }
 
 // FileFlags are the DLNA flags of a file sent as it is, which takes byte
-// ranges; ConvertedFlags those of a conversion, which takes time seeks.
+// ranges; ConvertedFlags those of a conversion, which takes time seeks;
+// LiveFlags those of a relayed channel, which takes neither.
 const (
 	FileFlags      = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
 	ConvertedFlags = "DLNA.ORG_OP=10;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=01300000000000000000000000000000"
+	LiveFlags      = "DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=8D100000000000000000000000000000"
 )
 
 // ContentFeatures is the contentFeatures.dlna.org of a resource.
 func ContentFeatures(resource Resource) string {
 	flags := FileFlags
-	if resource.Converted {
+	if resource.Live {
+		flags = LiveFlags
+	} else if resource.Converted {
 		flags = ConvertedFlags
 	}
 	if resource.OrgPn != "" {

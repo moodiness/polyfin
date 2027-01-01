@@ -59,8 +59,54 @@ const (
 // RowTitle is a movie or an episode of a home row, and its place in the
 // row, 0 for the first.
 type RowTitle struct {
-	ID    accounts.ID
-	Place int
+	ID       accounts.ID
+	SeriesID accounts.ID
+	Place    int
+}
+
+func rowRecordIDs(titles []RowTitle) []accounts.ID {
+	ids := make([]accounts.ID, 0, 2*len(titles))
+	for _, title := range titles {
+		ids = append(ids, title.ID)
+		if title.SeriesID != (accounts.ID{}) {
+			ids = append(ids, title.SeriesID)
+		}
+	}
+	return ids
+}
+
+type rowRecordsKey struct{}
+
+type rowRecords struct {
+	ids    []accounts.ID
+	once   sync.Once
+	loaded time.Time
+	rows   map[accounts.ID]preloadedRow
+}
+
+// SharedRow shares the view of a home row and the records needed to list
+// its versions. The first worker reads them, so sending the answer and
+// queueing a row whose titles already wait both cost no database read.
+func SharedRow(ctx context.Context, titles []RowTitle) context.Context {
+	return context.WithValue(SharedViews(ctx), rowRecordsKey{}, &rowRecords{ids: rowRecordIDs(titles)})
+}
+
+// Each worker keeps its own deadline. Workers delayed by a slow addon
+// fall back to current records, just as they rebuild an old view.
+func (s *Service) withRowRecords(ctx context.Context) context.Context {
+	row, _ := ctx.Value(rowRecordsKey{}).(*rowRecords)
+	if row == nil || len(row.ids) == 0 {
+		return ctx
+	}
+	row.once.Do(func() {
+		row.loaded = s.now()
+		// A failed batch still allows each title its normal lookup.
+		row.rows, _ = s.readRecords(ctx, row.ids)
+	})
+	if len(row.rows) == 0 || s.now().Sub(row.loaded) >= viewReuse {
+		return ctx
+	}
+	return context.WithValue(ctx, preloadedKey{}, row.rows)
 }
 
 // ListRowAhead asks, in the background, the user's addons for the streams
@@ -71,6 +117,9 @@ type RowTitle struct {
 // an addon.
 func (s *Service) ListRowAhead(ctx context.Context, user accounts.User, titles []RowTitle) {
 	ctx = Background(ctx)
+	if ids := rowRecordIDs(titles); len(ids) > 1 {
+		ctx = s.WithRecords(ctx, ids...)
+	}
 	for _, title := range titles {
 		sources, err := s.rowAheadSources(ctx, user, title.ID)
 		if err != nil {

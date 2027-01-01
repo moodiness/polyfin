@@ -20,7 +20,7 @@ func (s *Service) FreshVersions(ctx context.Context, user accounts.User, id acco
 	return slices.DeleteFunc(versions, func(v Version) bool { return !v.fresh(now) })
 }
 
-// WithRecords reads raw rows for one playback request or batch of posters.
+// WithRecords reads raw rows for one details or playback request, or batch of posters.
 // Each caller decodes its own copy and checks access as usual. Unknown
 // IDs (including a version instead of its owner) use the regular lookup.
 func (s *Service) WithRecords(ctx context.Context, ids ...accounts.ID) context.Context {

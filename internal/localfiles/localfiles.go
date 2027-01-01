@@ -754,7 +754,7 @@ func (s *Service) Update(ctx context.Context, id accounts.ID, changes Changes) (
 	release := func() {}
 	if moved || retyped {
 		// A scan under way stops: what it found is forgotten.
-		release = s.hold(id)
+		release = s.HoldScans(id)
 	}
 	addon, err := s.addons.Update(ctx, addons.Shared(), id, addons.KindLocal, location, manifest(id, name, kind, share), func(tx pgx.Tx) error {
 		if changes.UseArtwork != nil {

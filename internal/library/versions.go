@@ -377,7 +377,7 @@ func (s *Service) target(ctx context.Context, user accounts.User, id accounts.ID
 // Versions lists the streams of a movie or an episode from the user's
 // addons, in addon order, each file once, waiting for every addon.
 func (s *Service) Versions(ctx context.Context, user accounts.User, id accounts.ID) ([]Version, error) {
-	versions, _, err := s.versionsOf(ctx, user, id, waitAll)
+	versions, _, err := s.versionsOf(s.withRowRecords(ctx), user, id, waitAll)
 	return versions, err
 }
 

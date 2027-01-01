@@ -322,15 +322,12 @@
 }
 
 /*
- * The words of an inactive control (a disabled setting's name, value and help): its inks at
- * 60 %, as WCAG allows for one. Inks, not opacity, so that a contrast check still measures
- * them. A link or a button inside, which still works, keeps the inks of `@theme`; a lit one
- * (`focus-lit`) still switches to its own.
+ * Keep inactive settings readable. Their names stay a little brighter than the help text,
+ * which uses the theme's muted ink. Links and buttons that still work keep their usual inks.
  */
 @utility inactive {
-  --color-ink: rgb(244 242 247 / 0.6);
-  --color-ink-2: rgb(244 242 247 / 0.444);
-  --color-ink-3: rgb(244 242 247 / 0.36);
+  --color-ink: rgb(244 242 247 / 0.68);
+  --color-ink-2: var(--color-ink-3);
   & :where(a[href], button:not(:disabled)) {
     --color-ink: #f4f2f7;
     --color-ink-2: rgb(244 242 247 / 0.74);

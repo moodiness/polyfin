@@ -1,6 +1,5 @@
-// The demo server both tools run against, take.mjs for the screenshots and sweep.mjs for the
-// admin app's sweep: a scratch database, a Polyfin built from this repository, the fixtures of
-// demo.mjs, and a local Chrome driven by puppeteer-core. See README.md.
+// Scratch databases, local Polyfin servers and Chrome for the admin app checks.
+// take.mjs and sweep.mjs also use the fixtures from demo.mjs. See README.md.
 import { spawn, execFileSync } from 'node:child_process'
 import { createHash, randomBytes, X509Certificate } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -118,6 +117,15 @@ function dayFromNow(days) {
   return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10)
 }
 
+function checkPrograms(polyfin, chrome) {
+  if (!existsSync(polyfin)) {
+    throw new Error(`${polyfin} not found: build Polyfin first (see README.md)`)
+  }
+  if (!chrome || !existsSync(chrome)) {
+    throw new Error('Chrome not found: give --chrome or CHROME_PATH')
+  }
+}
+
 /**
  * Starts the demo up to its fresh server: Chrome, the fixtures, the database and Polyfin, whose
  * setup makes the administrator. `api` is the admin API as the administrator. `rich` gives the
@@ -125,45 +133,12 @@ function dayFromNow(days) {
  * enrich() as seed() fills it; without it, the demo is the plain one the documentation shows.
  */
 export async function startStage({ polyfin, chrome, databaseUrl, database, logName, rich }) {
-  if (!existsSync(polyfin)) {
-    throw new Error(`${polyfin} not found: build Polyfin first (see README.md)`)
-  }
-  if (!chrome || !existsSync(chrome)) {
-    throw new Error('Chrome not found: give --chrome or CHROME_PATH')
-  }
+  checkPrograms(polyfin, chrome)
   const scratch = await mkdtemp(join(tmpdir(), 'polyfin-screenshots-'))
   cleanups.push(() => rm(scratch, { recursive: true, force: true }))
   const certificate = makeCertificate(scratch)
 
-  log('Starting Chrome')
-  const browser = await puppeteer.launch({
-    executablePath: chrome,
-    headless: true,
-    // The signals are this tool's: Puppeteer's own would end node before the database is dropped.
-    handleSIGINT: false,
-    handleSIGTERM: false,
-    handleSIGHUP: false,
-    args: [
-      '--lang=en-US',
-      '--hide-scrollbars',
-      '--font-render-hinting=none',
-      // The logos' server's certificate, and it alone.
-      `--ignore-certificate-errors-spki-list=${certificate.spki}`,
-    ],
-  })
-  cleanups.push(async () => {
-    const chromeProcess = browser.process()
-    await within(browser.close(), 10000)
-    // Chrome's helpers can outlive it holding its output, and node would wait on that output
-    // forever: they go with Chrome's process group, and node lets go of the output.
-    try {
-      process.kill(-chromeProcess.pid, 'SIGKILL')
-    } catch {
-      // The group is gone already.
-    }
-    chromeProcess.stdout?.destroy()
-    chromeProcess.stderr?.destroy()
-  })
+  const browser = await startChrome(chrome, certificate)
 
   log('Drawing the generated pictures')
   const images = await drawPictures(browser)
@@ -190,6 +165,53 @@ export async function startStage({ polyfin, chrome, databaseUrl, database, logNa
     language: 'en',
   })
   return { browser, scratch, demo, server, api, databaseUrl: ownUrl, rich }
+}
+
+async function startChrome(chrome, certificate) {
+  log('Starting Chrome')
+  const browser = await puppeteer.launch({
+    executablePath: chrome,
+    headless: true,
+    // The signals are this tool's: Puppeteer's own would end node before the database is dropped.
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
+    args: [
+      '--lang=en-US',
+      '--hide-scrollbars',
+      '--font-render-hinting=none',
+      // The logos' server's certificate, and it alone.
+      ...(certificate ? [`--ignore-certificate-errors-spki-list=${certificate.spki}`] : []),
+    ],
+  })
+  cleanups.push(async () => {
+    const chromeProcess = browser.process()
+    await within(browser.close(), 10000)
+    // Chrome's helpers can outlive it holding its output, and node would wait on that output
+    // forever: they go with Chrome's process group, and node lets go of the output.
+    try {
+      process.kill(-chromeProcess.pid, 'SIGKILL')
+    } catch {
+      // The group is gone already.
+    }
+    chromeProcess.stdout?.destroy()
+    chromeProcess.stderr?.destroy()
+  })
+  return browser
+}
+
+/** Two fresh servers for the first-run check, without the demo's media or accounts. */
+export async function setupStage({ polyfin, chrome, databaseUrl }) {
+  checkPrograms(polyfin, chrome)
+  const browser = await startChrome(chrome)
+  async function freshServer() {
+    const scratch = await mkdtemp(join(tmpdir(), 'polyfin-setup-'))
+    cleanups.push(() => rm(scratch, { recursive: true, force: true }))
+    const name = 'polyfin_setup_' + randomBytes(8).toString('hex')
+    const ownUrl = await createDatabase(databaseUrl, name, { replace: false })
+    return startPolyfin(polyfin, scratch, ownUrl)
+  }
+  return { browser, freshServer }
 }
 
 /**
@@ -361,9 +383,9 @@ async function query(url, sql, values) {
 }
 
 /** Creates the scratch database afresh, and drops it on the way out. */
-async function createDatabase(url, name) {
+async function createDatabase(url, name, { replace = true } = {}) {
   if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new Error(`invalid database name ${name}`)
-  await query(url, `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`)
+  if (replace) await query(url, `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`)
   await query(url, `CREATE DATABASE ${name}`)
   cleanups.push(() => query(url, `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`))
   const own = new URL(url)
@@ -395,7 +417,6 @@ async function startPolyfin(polyfin, scratch, databaseUrl, logName) {
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
-  const logPath = join(tmpdir(), logName)
   let logText = ''
   const exited = new Promise((resolve) => child.on('exit', resolve))
   cleanups.push(async () => {
@@ -422,11 +443,14 @@ async function startPolyfin(polyfin, scratch, databaseUrl, logName) {
     child.stderr.setEncoding('utf8').on('data', read)
     exited.then((code) => reject(new Error(`Polyfin exited with ${code}:\n${logText}`)))
   })
-  // Polyfin's log stays after the run, to tell why a step failed.
-  cleanups.push(async () => {
-    await writeFile(logPath, logText)
-    log(`Polyfin's log: ${logPath}`)
-  })
+  if (logName) {
+    // The demo keeps its log to help diagnose a failed step.
+    const logPath = join(tmpdir(), logName)
+    cleanups.push(async () => {
+      await writeFile(logPath, logText)
+      log(`Polyfin's log: ${logPath}`)
+    })
+  }
   const url = `http://127.0.0.1:${http}`
   for (let i = 0; i < 100; i++) {
     try {

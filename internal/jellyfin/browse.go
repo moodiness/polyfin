@@ -1065,6 +1065,9 @@ func (h *Handler) item(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Details, relinking, versions and extras can all ask for the same
+	// row. Share its raw data only for this opening, as playback does.
+	r = r.WithContext(h.Library.WithRecords(r.Context(), id))
 	// An app opening an item asks an IPTV title's details (see
 	// iptv.Opening): listings never do.
 	item, err := h.Library.Item(iptv.Opening(r.Context()), user, id)

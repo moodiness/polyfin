@@ -56,7 +56,7 @@ type listings struct {
 
 // listing is a user's title to list, and with prepare to prepare once
 // listed. row holds the views of the row's request, which the titles it
-// queued share (see library.SharedViews).
+// queued share (see library.SharedRow).
 type listing struct {
 	row     context.Context
 	user    accounts.User
@@ -138,17 +138,24 @@ func (h *Handler) listAhead(ctx context.Context, user accounts.User, items []lib
 		return
 	}
 	var titles []accounts.ID
+	var selected []library.RowTitle
 	for _, item := range items[:min(len(items), homeRowTitles)] {
 		if versioned(item.Kind) {
 			titles = append(titles, item.ID)
+			selected = append(selected, library.RowTitle{ID: item.ID, SeriesID: item.SeriesID})
 		}
 	}
 	if len(titles) == 0 {
 		return
 	}
-	row := library.SharedViews(ctx)
 	order := h.visitRow(user.ID, kind, titles)
-	for i, place := range order[:min(len(order), h.listings.perRow)] {
+	order = order[:min(len(order), h.listings.perRow)]
+	queued := make([]library.RowTitle, 0, len(order))
+	for _, place := range order {
+		queued = append(queued, selected[place])
+	}
+	row := library.SharedRow(ctx, queued)
+	for i, place := range order {
 		h.listings.add(row, user, titles[place], i < homeRowPrepared)
 	}
 }

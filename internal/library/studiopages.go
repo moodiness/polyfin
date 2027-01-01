@@ -247,7 +247,7 @@ func studioURL(g GeneratedImage) string {
 // studiosShown returns the studios each of items shows on its page: those
 // an administrator set, else those of its kept details (see
 // titlesFromTMDB), read at once.
-func (s *Service) studiosShown(ctx context.Context, items []Item) [][]string {
+func (s *Service) studiosShown(ctx context.Context, items []studioTitle) [][]string {
 	shown := make([][]string, len(items))
 	set := s.overridesNow()
 	keys := make([]creditsKey, len(items))
@@ -293,14 +293,20 @@ func (s *Service) Studios(ctx context.Context, user accounts.User, parent accoun
 		return nil, err
 	}
 	titles := WithKinds(ctx, func(kind Kind) bool { return kind == KindMovie || kind == KindSeries })
-	var items []Item
+	var items []studioTitle
+	collect := func(page []Item) {
+		for i := range page {
+			item := &page[i]
+			if item.Kind == KindMovie || item.Kind == KindSeries {
+				items = append(items, studioTitle{item.ID, item.Kind, item.ProviderIDs})
+			}
+		}
+	}
 	for _, l := range v.libraries {
 		if l.item.CollectionType != "movies" && l.item.CollectionType != "tvshows" || parent != (accounts.ID{}) && l.item.ID != parent {
 			continue
 		}
-		listed, err := s.studioTitles(titles, v, user, l)
-		items = append(items, listed...)
-		if err != nil {
+		if err := s.studioTitles(titles, v, user, l, collect); err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}

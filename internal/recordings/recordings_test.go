@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/testdb/migrated"
 )
@@ -359,6 +360,58 @@ func TestSeriesTimersMakeTimersFromTheGuide(t *testing.T) {
 	if got := len(programs()); got != 2 {
 		t.Errorf("timers once on its channel again: %d", got)
 	}
+	// Recording the cancelled episode by hand keeps its link to the
+	// series, with the settings the caller chose for this airing.
+	manual := Options{PrePadding: 60, PostPadding: 300, Priority: 4, KeepUntil: "UntilWatched"}
+	rescheduled, err := f.service.CreateTimer(ctx, f.user.ID, ProgrammeOf(f.guide.programs[1]), manual)
+	if err != nil || rescheduled.ID != timers[1].ID || !rescheduled.Manual || rescheduled.Status != StatusNew ||
+		rescheduled.SeriesTimer == nil || *rescheduled.SeriesTimer != st.ID || rescheduled.Options != manual ||
+		!rescheduled.From().Equal(rescheduled.Start.Add(-time.Minute)) || !rescheduled.Until().Equal(rescheduled.End.Add(5*time.Minute)) {
+		t.Fatalf("rescheduled episode: %+v %v", rescheduled, err)
+	}
+}
+
+// A guide can keep a programme identifier when it corrects the airtime
+// and description. A new request must also record under its maker's
+// account, independently of the series timer that cancelled the airing.
+func TestRescheduledTimerUsesCurrentGuideAndAccount(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	start := time.Now().UTC().Truncate(time.Minute).Add(time.Hour)
+	item := program(t, "01000000000000000000000000000000", "News", id(t, channelX), start)
+	f.guide.programs = []library.Item{item}
+	options := Options{KeepUntil: KeepUntil[0]}
+	series, err := f.service.CreateSeriesTimer(ctx, f.user.ID, ProgrammeOf(item), options, SeriesOptions{RecordAnyTime: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	timers, err := f.service.ProgramTimers(ctx, []accounts.ID{item.ID})
+	if err != nil || len(timers) != 1 {
+		t.Fatal(timers, err)
+	}
+	if cancelled, err := f.service.CancelTimer(ctx, timers[item.ID].ID); err != nil || !cancelled {
+		t.Fatal(cancelled, err)
+	}
+	viewer, err := f.store.CreateUser(ctx, accounts.NewUser{Name: "viewer", Password: "correct horse"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := ProgrammeOf(item)
+	updated.Start, updated.End = start.Add(15*time.Minute), start.Add(90*time.Minute)
+	updated.Name, updated.EpisodeTitle, updated.Genres, updated.Rating = "Late News", "Results", []string{"Sports"}, "PG"
+	rescheduled, err := f.service.CreateTimer(ctx, viewer.ID, updated, options)
+	if err != nil || rescheduled.User != viewer.ID || rescheduled.SeriesTimer != nil ||
+		!rescheduled.Start.Equal(updated.Start) || !rescheduled.End.Equal(updated.End) || rescheduled.Name != updated.Name ||
+		rescheduled.EpisodeTitle != updated.EpisodeTitle || rescheduled.Rating != updated.Rating || !slices.Equal(rescheduled.Genres, updated.Genres) {
+		t.Fatalf("new timer: %+v %v", rescheduled, err)
+	}
+	if err := f.service.CancelSeriesTimer(ctx, series.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := f.service.Timer(ctx, rescheduled.ID); err != nil || kept.User != viewer.ID || kept.Status != StatusNew {
+		t.Errorf("timer after the original series was cancelled: %+v %v", kept, err)
+	}
 }
 
 // A recording a restart interrupted is kept, partial, and its timer
@@ -476,6 +529,53 @@ func TestOldRecordingsAreSwept(t *testing.T) {
 	}
 	if files, _ := filepath.Glob(filepath.Join(f.dir, "*")); len(files) != 1 || filepath.Base(files[0]) != "rec2.mkv" {
 		t.Errorf("files after a sweep: %v", files)
+	}
+}
+
+// A recording still under way does not consume a slot in KeepUpTo.
+// A recording made outside this series survives even with the same title.
+func TestSeriesTimerKeepsItsLatestCompletedRecording(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	now := time.Now()
+	p := Programme{Channel: id(t, channelX), Name: "Show", Start: now, End: now.Add(time.Hour)}
+	st, err := f.service.CreateSeriesTimer(ctx, f.user.ID, p, Options{KeepUntil: KeepUntil[0]}, SeriesOptions{KeepUpTo: 1}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := func(series *accounts.ID, age time.Duration) accounts.ID {
+		t.Helper()
+		var rec accounts.ID
+		start := now.Add(-age)
+		if err := f.service.db.QueryRow(ctx, `INSERT INTO live_recordings (channel_id, series_timer_id, name, start_at, end_at, started_at)
+			VALUES ($1, $2, $3, $4, $5, $4) RETURNING id`, p.Channel, series, p.Name, start, start.Add(time.Hour)).Scan(&rec); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(partPath(f.dir, rec, 0), []byte("video"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if age >= time.Hour {
+			f.service.finish(ctx, f.dir, rec, now, false, false)
+		}
+		return rec
+	}
+	standalone := record(nil, 48*time.Hour)
+	old := record(&st.ID, 24*time.Hour)
+	active := record(&st.ID, 10*time.Minute)
+	last := record(&st.ID, time.Hour)
+	list, err := f.service.Recordings(ctx)
+	if err != nil || len(list) != 3 || list[0].ID != active || !list[0].InProgress() ||
+		list[1].ID != last || list[1].InProgress() || list[2].ID != standalone {
+		t.Fatalf("recordings retained: %+v %v", list, err)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, old.String()+".mkv")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("expired recording file: %v", err)
+	}
+	for _, file := range []string{partPath(f.dir, active, 0), f.service.Path(list[1]), f.service.Path(list[2])} {
+		if data, err := os.ReadFile(file); err != nil || string(data) != "video" {
+			t.Errorf("retained recording %s: %q %v", file, data, err)
+		}
 	}
 }
 
@@ -659,8 +759,8 @@ func TestRecordingStartsWithItsTimer(t *testing.T) {
 		t.Errorf("its timer: %s %v", marked.Status, err)
 	}
 	for _, id := range []accounts.ID{timer.ID, seen[0].ID} {
-		if part, _, ok := f.service.Active(id); !ok || part != partPath(f.dir, seen[0].ID, 0) {
-			t.Errorf("the file it writes, by %s: %q %v", id, part, ok)
+		if active, ok := f.service.Active(id); !ok || active.Recording != seen[0].ID || active.Part != partPath(f.dir, seen[0].ID, 0) {
+			t.Errorf("the file it writes, by %s: %+v %v", id, active, ok)
 		}
 	}
 }
@@ -781,6 +881,57 @@ func TestARecordingReadsTheStreamsInItsRecordersOrder(t *testing.T) {
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("the recording read no stream")
+	}
+}
+
+// busyTuner refuses a recording, then waits on its retry until stopped.
+type busyTuner struct {
+	recorder
+	retrying chan struct{}
+	attempts int
+}
+
+func (r *busyTuner) Record(ctx context.Context, _ accounts.ID, _ library.Version, _, _ string) error {
+	r.attempts++
+	if r.attempts == 1 {
+		return iptv.ErrTunersRecording
+	}
+	close(r.retrying)
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestRecordingReportsTunerBusyAfterRetry(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := t.Context()
+	tuner := &busyTuner{retrying: make(chan struct{})}
+	f.service.recorder, f.service.retry = tuner, time.Millisecond
+	f.guide.versions = []library.Version{{ID: accounts.ID{1}}}
+	p := Programme{Channel: id(t, channelX), Name: "News", Start: time.Now().Add(-time.Minute), End: time.Now().Add(time.Hour)}
+	timer, err := f.service.CreateTimer(ctx, f.user.ID, p, Options{KeepUntil: KeepUntil[0]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { f.service.Run(run); close(done) }()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-tuner.retrying:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the tuner was never retried")
+	}
+	f.service.stopAndWait(timer.ID)
+	if list, err := f.service.Recordings(ctx); err != nil || len(list) != 0 {
+		t.Errorf("empty recording kept: %+v %v", list, err)
+	}
+	if current, err := f.service.Timer(ctx, timer.ID); err != nil || current.Status != StatusError {
+		t.Errorf("failed timer: %+v %v", current, err)
+	}
+	if ended := *f.ended; len(ended) != 1 || !ended[0].Failed || !ended[0].NoTuner || ended[0].Name != p.Name ||
+		ended[0].Channel != p.Channel || ended[0].User == nil || *ended[0].User != f.user.ID {
+		t.Errorf("tuner failure notification: %+v", ended)
 	}
 }
 

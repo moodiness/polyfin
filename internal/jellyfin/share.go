@@ -590,6 +590,17 @@ func guestStart(seconds float64, runtime time.Duration) time.Duration {
 // not known, each as one more, and the DLNA playbacks. devicesPlaying adds
 // the devices that are sent a playback and report nothing.
 func (h *Handler) reportedPlaying(ctx context.Context, user accounts.User, except accounts.ID) (counted []accounts.ID, more int, err error) {
+	counted, more, err = h.reportedApps(ctx, user, except)
+	if err != nil {
+		return nil, 0, err
+	}
+	h.endStaleDLNA(dlnaPlayKey{})
+	return counted, more + h.dlna.ofUser(user.ID), nil
+}
+
+// reportedApps is reportedPlaying without DLNA. A DLNA request must
+// count those plays under the same lock that admits it.
+func (h *Handler) reportedApps(ctx context.Context, user accounts.User, except accounts.ID) (counted []accounts.ID, more int, err error) {
 	devices, err := h.Accounts.Devices(ctx, user.ID)
 	if err != nil {
 		return nil, 0, err
@@ -606,8 +617,7 @@ func (h *Handler) reportedPlaying(ctx context.Context, user accounts.User, excep
 	// A Subsonic app's play holds its app password's place while its song
 	// plays, after its file was sent.
 	counted = append(counted, h.subsonic.ofUser(user.ID, except)...)
-	h.endStaleDLNA(accounts.ID{}, "")
-	return counted, h.downloads.withoutDevice(user.ID) + h.dlna.ofUser(user.ID), nil
+	return counted, h.downloads.withoutDevice(user.ID), nil
 }
 
 // guestPlan is what a guest plays: a version, and the parameters of its

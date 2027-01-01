@@ -65,6 +65,9 @@ type Player interface {
 	Resource(ctx context.Context, user accounts.User, item library.Item, profile Profile) (Resource, bool)
 	// Play serves a device's request for the bytes of a play.
 	Play(w http.ResponseWriter, r *http.Request, play Play)
+	// StopDLNA ends the device's plays for a former viewer. A forgotten
+	// device (zero user) loses all its plays.
+	StopDLNA(device, user accounts.ID)
 	// Captions serves the text subtitle offered beside a play's video, as
 	// SubRip.
 	Captions(w http.ResponseWriter, r *http.Request, play Play)
@@ -78,6 +81,8 @@ type Player interface {
 // MP3 for a song.
 type Resource struct {
 	Converted bool
+	// Live is a channel relayed as it is, without byte or time seeks.
+	Live bool
 	// Extension is the file extension of the address.
 	Extension string
 	MimeType  string
@@ -104,6 +109,18 @@ type Play struct {
 	// Seek tells it asked so.
 	Start time.Duration
 	Seek  bool
+	store *store
+}
+
+// StillAllowed checks for a change between verifying the signed URL
+// and registering the reader for StopDLNA. Only a concurrent change of
+// device settings calls for reading the assignment again.
+func (p *Play) StillAllowed(ctx context.Context) bool {
+	if p.store == nil || p.Device.revision == p.store.revision.Load() {
+		return true
+	}
+	d, err := p.store.device(ctx, p.Device.ID)
+	return err == nil && !d.Blocked && d.User != nil && *d.User == p.User.ID
 }
 
 // DisplayName is how sessions and statistics name the device.
@@ -365,12 +382,20 @@ func (s *Service) UpdateDevice(ctx context.Context, id accounts.ID, changes Devi
 		}
 		changes.Profile = new(parsed.String())
 	}
-	return s.store.update(ctx, id, changes)
+	device, previous, err := s.store.update(ctx, id, changes)
+	if previous != nil {
+		s.options.Player.StopDLNA(id, *previous)
+	}
+	return device, err
 }
 
 // RemoveDevice forgets a device: seen again, it is new.
 func (s *Service) RemoveDevice(ctx context.Context, id accounts.ID) error {
-	return s.store.remove(ctx, id)
+	if err := s.store.remove(ctx, id); err != nil {
+		return err
+	}
+	s.options.Player.StopDLNA(id, accounts.ID{})
+	return nil
 }
 
 // Profiles lists the added profiles.

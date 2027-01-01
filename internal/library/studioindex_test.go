@@ -196,7 +196,7 @@ func (e studioIndexEnv) walked(user accounts.User, parent accounts.ID) []string 
 		e.t.Fatal(err)
 	}
 	titles := WithKinds(ctx, func(kind Kind) bool { return kind == KindMovie || kind == KindSeries })
-	var items []Item
+	var items []studioTitle
 	for _, l := range v.libraries {
 		if l.item.CollectionType != "movies" && l.item.CollectionType != "tvshows" || parent != (accounts.ID{}) && l.item.ID != parent {
 			continue
@@ -208,7 +208,7 @@ func (e studioIndexEnv) walked(user accounts.User, parent accounts.ID) []string 
 			}
 			for _, item := range page.Items {
 				if item.Kind == KindMovie || item.Kind == KindSeries {
-					items = append(items, item)
+					items = append(items, studioTitle{ID: item.ID, Kind: item.Kind, ProviderIDs: item.ProviderIDs})
 				}
 			}
 			start += len(page.Items)

@@ -30,6 +30,7 @@ type fakeConverter struct {
 	// while a copy is written, before it returns.
 	copyBytes int
 	during    func(ctx context.Context) error
+	decode    func(context.Context, string) (time.Duration, error)
 
 	mu    sync.Mutex
 	calls []hls.FileConversion
@@ -51,7 +52,10 @@ func (c *fakeConverter) ConvertFile(ctx context.Context, conversion hls.FileConv
 	return nil
 }
 
-func (c *fakeConverter) DecodedLength(_ context.Context, path string) (time.Duration, error) {
+func (c *fakeConverter) DecodedLength(ctx context.Context, path string) (time.Duration, error) {
+	if c.decode != nil {
+		return c.decode(ctx, path)
+	}
 	return 10 * time.Second, nil
 }
 
@@ -433,6 +437,10 @@ func TestARecordingPlayedDuringItsConversionIsReplacedAfterward(t *testing.T) {
 		t.Errorf("replaced while still played: %q", state)
 	}
 	// Stopped, at noon.
+	c.decode = func(context.Context, string) (time.Duration, error) {
+		t.Fatal("an unchanged copy was decoded twice")
+		return 0, nil
+	}
 	playing.Store(false)
 	f.at(time.Date(2026, 10, 15, 12, 0, 0, 0, time.Local))
 	f.service.ConvertNext(t.Context())
@@ -446,6 +454,160 @@ func TestARecordingPlayedDuringItsConversionIsReplacedAfterward(t *testing.T) {
 	if len(c.conversions()) != 1 {
 		t.Errorf("%d conversions", len(c.conversions()))
 	}
+}
+
+// A full drive delays the conversion. If the server then stops while
+// writing the copy, the next pass starts over from the original.
+func TestRecordingConversionWaitsForSpaceAndSurvivesShutdown(t *testing.T) {
+	t.Parallel()
+	c := &fakeConverter{encoders: []string{"libx265"}, copyBytes: 10}
+	f, _ := conversionFixture(t, c, fakeProber{copyLength: 10 * time.Second})
+	original := []byte("the original recording, as it was written")
+	r := f.finished(t, original)
+	full, writing := make(chan struct{}), make(chan struct{})
+	f.service.free = func(dir string) (int64, bool) {
+		select {
+		case <-full:
+			return freeSpace(dir)
+		default:
+			close(full)
+			return 0, true
+		}
+	}
+	c.during = func(ctx context.Context) error {
+		close(writing)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	run, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { f.service.RunConversions(run); close(done) }()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-full:
+	case <-time.After(30 * time.Second):
+		t.Fatal("no free space check")
+	}
+	if len(c.conversions()) != 0 {
+		t.Fatal("conversion started without free space")
+	}
+	f.service.WakeConversions()
+	select {
+	case <-writing:
+	case <-time.After(30 * time.Second):
+		t.Fatal("conversion did not restart")
+	}
+	cancel()
+	<-done
+	if data, err := os.ReadFile(f.service.Path(r)); err != nil || string(data) != string(original) || exists(copyPath(f.dir, r.ID)) {
+		t.Errorf("after shutdown: %q, %v", data, err)
+	}
+	c.during = nil
+	f.service.ConvertNext(t.Context())
+	if state, _, size := f.hevcState(t, r.ID); state != hevcConverted || size != int64(c.copyBytes) || len(c.conversions()) != 2 {
+		t.Errorf("after restart: %q, %d bytes, %d conversions", state, size, len(c.conversions()))
+	}
+}
+
+// A copy can disappear or be truncated between verification and the end
+// of a playback. The original must still play until conversion succeeds.
+func TestPendingHEVCCopyLostDuringPlayback(t *testing.T) {
+	t.Parallel()
+	c := &fakeConverter{encoders: []string{"libx265"}, copyBytes: 10}
+	f, playing := conversionFixture(t, c, fakeProber{copyLength: 10 * time.Second})
+	original := []byte("the original recording, as it was written")
+	playing.Store(true)
+	missing, empty, truncated := f.finished(t, original), f.finished(t, original), f.finished(t, original)
+	for range 3 {
+		f.service.ConvertNext(t.Context())
+	}
+	if err := os.Remove(copyPath(f.dir, missing.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(copyPath(f.dir, empty.ID), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(copyPath(f.dir, truncated.ID), 5); err != nil {
+		t.Fatal(err)
+	}
+	playing.Store(false)
+	f.at(f.service.now().Add(10 * time.Hour))
+	f.service.ConvertNext(t.Context())
+	for _, r := range []Recording{missing, empty, truncated} {
+		if state, file, size := f.hevcState(t, r.ID); state != hevcToDo || file != r.File || size != int64(len(original)) {
+			t.Errorf("after playback: %q, %q, %d", state, file, size)
+		}
+		if data, err := os.ReadFile(f.service.Path(r)); err != nil || string(data) != string(original) {
+			t.Errorf("original after playback: %q, %v", data, err)
+		}
+	}
+	f.at(f.service.now().Add(14 * time.Hour))
+	for range 3 {
+		f.service.ConvertNext(t.Context())
+	}
+	if count, saved, err := f.service.SpaceSaved(t.Context()); err != nil || count != 3 || saved != int64(3*(len(original)-10)) {
+		t.Errorf("after retry: %d recordings, %d bytes saved, %v", count, saved, err)
+	}
+}
+
+// A restart loses the verified file identity. Recheck the pending copy
+// before replacing the original, even if its metadata still looks right.
+func TestPendingHEVCCopyAfterRestart(t *testing.T) {
+	t.Parallel()
+	c := &fakeConverter{encoders: []string{"libx265"}, copyBytes: 10}
+	f, playing := conversionFixture(t, c, fakeProber{copyLength: 10 * time.Second})
+	original := []byte("the original recording, as it was written")
+	r := f.finished(t, original)
+	playing.Store(true)
+	f.service.ConvertNext(t.Context())
+	playing.Store(false)
+	target := copyPath(f.dir, r.ID)
+	restart := func() {
+		f.service = New(Config{DB: f.service.db, Folder: f.service.folder, Users: f.store, Recorder: recorder{}, Logger: f.service.logger,
+			Converter: c, Prober: f.service.prober, InUse: f.service.inUse})
+		f.at(time.Date(2026, 10, 15, 12, 0, 0, 0, time.Local))
+	}
+	checkOriginal := func(want string) {
+		t.Helper()
+		if state, file, _ := f.hevcState(t, r.ID); state != want || file != r.File {
+			t.Fatalf("after restart: %q, %q", state, file)
+		}
+		if data, err := os.ReadFile(f.service.Path(r)); err != nil || string(data) != string(original) {
+			t.Fatalf("original after restart: %q, %v", data, err)
+		}
+	}
+	restart()
+	// Another stop during the decode must leave both files for the next run.
+	run, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	c.decode = func(ctx context.Context, _ string) (time.Duration, error) {
+		cancel()
+		return 0, ctx.Err()
+	}
+	f.service.ConvertNext(run)
+	checkOriginal(hevcPending)
+	if !exists(target) {
+		t.Fatal("the pending copy disappeared during shutdown")
+	}
+	// A viewer can also start playing while verification is in progress.
+	restart()
+	c.decode = func(context.Context, string) (time.Duration, error) {
+		playing.Store(true)
+		return 10 * time.Second, nil
+	}
+	f.service.ConvertNext(t.Context())
+	checkOriginal(hevcPending)
+	playing.Store(false)
+	// The container still reports ten seconds, but only five decode.
+	if err := os.Truncate(target, 5); err != nil {
+		t.Fatal(err)
+	}
+	restart()
+	c.decode = func(_ context.Context, path string) (time.Duration, error) {
+		return time.Duration(size(path)) * time.Second, nil
+	}
+	f.service.ConvertNext(t.Context())
+	checkOriginal(hevcToDo)
 }
 
 // testTools are the FFmpeg and ffprobe of POLYFIN_TEST_FFMPEG, skipping

@@ -908,7 +908,7 @@ func storeList(ctx context.Context, tx pgx.Tx, source accounts.ID, entries []Ent
 	}
 	return writeChanged(ctx, tx, "iptv_entries", 2, []string{"addon_id", "key", "position", "name", "number", "logo", "group_title", "guide_id", "url",
 		"headers", "kind", "series_name", "season", "episode", "catchup", "catchup_days", "catchup_source", "guide_number", "favorite", "protection"},
-		rows, "t.addon_id = $1", source)
+		rows, len(stored), "t.addon_id = $1", source)
 }
 
 // entryKeys remembers the last suffix assigned to each key. A provider

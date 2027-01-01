@@ -91,9 +91,17 @@ func (s *Service) withPreloaded(ctx context.Context, ids []accounts.ID) (context
 	if len(ids) == 0 {
 		return ctx, nil
 	}
-	rows, err := s.db.Query(ctx, itemsByIDs, ids)
+	found, err := s.readRecords(ctx, ids)
 	if err != nil {
 		return ctx, err
+	}
+	return context.WithValue(ctx, preloadedKey{}, found), nil
+}
+
+func (s *Service) readRecords(ctx context.Context, ids []accounts.ID) (map[accounts.ID]preloadedRow, error) {
+	rows, err := s.db.Query(ctx, itemsByIDs, ids)
+	if err != nil {
+		return nil, err
 	}
 	found := make(map[accounts.ID]preloadedRow, len(ids))
 	var id accounts.ID
@@ -102,9 +110,9 @@ func (s *Service) withPreloaded(ctx context.Context, ids []accounts.ID) (context
 		found[id] = preloadedRow{key: row.key, data: slices.Clone(row.data)}
 		return nil
 	}); err != nil {
-		return ctx, err
+		return nil, err
 	}
-	return context.WithValue(ctx, preloadedKey{}, found), nil
+	return found, nil
 }
 
 // preloaded returns the record of id withPreloaded read ahead in ctx, and

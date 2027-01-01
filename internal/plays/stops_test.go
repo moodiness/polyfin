@@ -3,6 +3,8 @@ package plays
 import (
 	"testing"
 	"time"
+
+	"github.com/moodiness/polyfin/internal/accounts"
 )
 
 // titles lists the kinds of the changes told with their titles' names.
@@ -60,6 +62,41 @@ func TestALateStopOfTheTitleBeforeEndsNothing(t *testing.T) {
 	}
 	if played := (*told)[3].Playback.Played; played != 20*time.Second {
 		t.Errorf("the title playing played %v, want 20s", played)
+	}
+}
+
+// A DLNA device can start the very same movie for another viewer before
+// the previous viewer's stop reaches the tracker.
+func TestALateStopFromThePreviousViewerOfTheSameTitleEndsNothing(t *testing.T) {
+	t.Parallel()
+	c := newClock()
+	tracker, told := c.tracker(t)
+	first := report(ReportStart, movie, 0, false, DirectPlay)
+	tracker.Report(first)
+	c.advance(10 * time.Second)
+	first.Kind, first.Position, first.Sent = ReportProgress, 10*time.Second, 100
+	tracker.Report(first)
+	next := report(ReportStart, movie, 0, false, DirectPlay)
+	next.User, next.UserName, next.Sent = accounts.ID{0x22}, "bob", 100
+	tracker.Report(next)
+	c.advance(3 * time.Second)
+	next.Kind, next.Position, next.Sent = ReportProgress, 3*time.Second, 140
+	tracker.Report(next)
+	first.Kind, first.Sent = ReportStop, next.Sent
+	tracker.Report(first)
+	if !tracker.Playing(movie.Item) {
+		t.Fatal("the previous viewer's stop ended the next viewer's playback")
+	}
+	c.advance(2 * time.Second)
+	next.Kind, next.Position, next.Sent = ReportStop, 5*time.Second, 170
+	tracker.Report(next)
+	if want := []string{Started, Stopped, Started, Stopped}; !equal(kinds(*told), want) {
+		t.Fatalf("told %v, want %v", kinds(*told), want)
+	}
+	a, b := (*told)[1].Playback, (*told)[3].Playback
+	if a.User != first.User || a.Position != 10*time.Second || a.Played != 10*time.Second || a.Sent != 100 ||
+		b.User != next.User || b.Position != 5*time.Second || b.Played != 5*time.Second || b.Sent != 70 {
+		t.Errorf("wrong viewer, position, time or bytes: %v %v %v %d, %v %v %v %d", a.User, a.Position, a.Played, a.Sent, b.User, b.Position, b.Played, b.Sent)
 	}
 }
 
@@ -141,5 +178,26 @@ func TestEndedPlaybacksAreForgotten(t *testing.T) {
 	defer tracker.mu.Unlock()
 	if len(tracker.lastEnded) != 0 {
 		t.Errorf("ended playbacks kept: %v", tracker.lastEnded)
+	}
+}
+
+// A new viewer may report progress without a start, as after a restart.
+// Only the viewer who stopped can send a trailing report of that play.
+func TestTheNextViewersProgressIsNotThePreviousViewersTrailingReport(t *testing.T) {
+	t.Parallel()
+	c := newClock()
+	tracker, told := c.tracker(t)
+	tracker.Report(report(ReportStart, movie, 0, false, DirectPlay))
+	c.advance(time.Second)
+	tracker.Report(report(ReportStop, movie, time.Second, false, DirectPlay))
+	next := report(ReportProgress, movie, 30*time.Second, false, DirectPlay)
+	next.User, next.UserName = accounts.ID{0x22}, "bob"
+	tracker.Report(next)
+	tracker.Report(report(ReportProgress, movie, time.Second, false, DirectPlay))
+	if want := []string{Started, Stopped, Started}; !equal(kinds(*told), want) {
+		t.Fatalf("told %v, want %v", kinds(*told), want)
+	}
+	if current := (*told)[2].Playback; current.User != next.User || current.Position != next.Position {
+		t.Fatalf("current viewer or position changed: %v at %v", current.User, current.Position)
 	}
 }

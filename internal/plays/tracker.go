@@ -248,9 +248,9 @@ type Tracker struct {
 	telling sync.Mutex
 }
 
-// endedPlayback is the title of a device's last playback, and when it
-// ended.
+// endedPlayback records who played a device's last title and when it ended.
 type endedPlayback struct {
+	user accounts.ID
 	item accounts.ID
 	at   time.Time
 }
@@ -275,18 +275,14 @@ func NewTracker(listen func(Change)) *Tracker {
 		lastEnded: map[accounts.ID]endedPlayback{}}
 }
 
-// Report applies an app's report. A start, or a progress report of
-// another title than the one the device plays, ends the one it played; a
-// start of the song the device plays, as it repeats, plays it anew; a
-// report while the device plays nothing starts a playback, as when
-// Polyfin started after the app's start report. A progress report of the
-// title the device's last playback, just ended, played changes nothing
-// (see TrailingAfterEnd). A stop ends the playback of its title alone: a
-// stop of what the device does not play is told as a playback that
-// played nothing, as after Polyfin restarted, unless the device's last
-// playback ended was of that title, whose stop was told. A progress
-// report that neither pauses nor resumes is told as Progressed, with its
-// position.
+// Report applies an app's report. A change of viewer or title ends the
+// previous playback. A song starting again also begins a new playback.
+// Progress alone starts one if the app started before Polyfin, unless it
+// trails a stop for the same viewer and title (see TrailingAfterEnd).
+// A stop can end only that viewer's playback of that title. If the device
+// has no matching playback, a stop is reported with zero time played,
+// unless the tracker already reported that stop. Ordinary progress is
+// reported as Progressed with its position.
 func (t *Tracker) Report(r Report) {
 	t.ReportAt(r, time.Time{})
 }
@@ -309,9 +305,10 @@ func (t *Tracker) ReportAt(r Report, now time.Time) {
 		t.mu.Unlock()
 		return
 	}
-	held := p != nil && p.Title.Item == r.Title.Item
+	// A DLNA device can change viewers while playing the same title.
+	held := p != nil && p.User == r.User && p.Title.Item == r.Title.Item
 	last, ended := t.lastEnded[r.Device]
-	ended = ended && last.item == r.Title.Item
+	ended = ended && last.user == r.User && last.item == r.Title.Item
 	switch {
 	case r.Kind == ReportStop && !held:
 		if !ended {
@@ -371,7 +368,7 @@ func (t *Tracker) stopUnheld(r Report, now time.Time) Change {
 	p := Playback{Device: r.Device, DeviceID: r.DeviceID, User: r.User, UserName: r.UserName, App: r.App, DeviceName: r.DeviceName,
 		Title: r.Title, Started: now, LastReport: now, Ended: now, Paused: r.Paused, Shared: r.Shared, sentFrom: r.Sent}
 	p.apply(r)
-	t.lastEnded[r.Device] = endedPlayback{item: r.Title.Item, at: now}
+	t.lastEnded[r.Device] = endedPlayback{user: r.User, item: r.Title.Item, at: now}
 	return Change{Kind: Stopped, Playback: p}
 }
 
@@ -425,7 +422,7 @@ func (t *Tracker) end(device accounts.ID, p *Playback, now time.Time) Change {
 // once, notes none. It is called with t.mu held.
 func (t *Tracker) ended(device accounts.ID, p *Playback) {
 	delete(t.playing, device)
-	t.lastEnded[device] = endedPlayback{item: p.Title.Item, at: p.Ended}
+	t.lastEnded[device] = endedPlayback{user: p.User, item: p.Title.Item, at: p.Ended}
 	if !p.Shared {
 		t.sentEnded[device] = p.sentFrom + p.Sent
 	}
