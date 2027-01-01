@@ -91,6 +91,10 @@ Polyfin keeps no maximum of versions, and ignores seeders, source, size and lang
 
 Select the viewer under **As user** and open the same movie or episode. **Recent TV app responses** shows up to five details responses to Moonfin and Jellyfin for Android TV, newest first. Each row gives the time, the number of versions Polyfin offered, how many included tracks, and how long it took to prepare the list. A placeholder counts as zero.
 
+**Playback response** shows a second count when the same TV requests a list through `PlaybackInfo` within two minutes of opening the title. Polyfin links the first such reply to the latest opening by the same app, device and viewer. Requests for one specific version leave the row unchanged. A new opening has its own row, even if a reply for the previous opening is still on the way.
+
+Compare both totals with the counts that include tracks. A TV can request a playback list after receiving a placeholder, then show only the versions that already have track information. The counts describe the server responses. Only the TV can show which choices appeared in its menu.
+
 **Previous complete list** shows the last complete count for the same app, viewer and title. It appears when that count was positive and differs from the current count. Polyfin uses the count for up to 24 hours after the complete response.
 
 **Waiting for more sources** means at least one lookup was still running when the app received the list. **Source lookup failed** means the lookups ended but a source could not provide a fresh list. Polyfin can still offer that source's earlier files during the retry delay. Both cases preserve the last complete count. Once every source answers successfully, the new count replaces the old one even if a source now lists no files.
@@ -113,7 +117,7 @@ Polyfin keeps these diagnostics in memory. It tracks up to 2,000 account and tit
 
 On **Content › Versions**, open the title for the affected viewer and choose **Report a problem**. The preview keeps the last five TV responses in order, newest first. It distinguishes lookups still running (`pending`) from those that ended without every list (`incomplete`). Each response can include the previous complete count and the saved choice's position (`first`, `later` or `missing`). It also counts the streams offered, hidden, duplicated, blocked or failed by source. A missing lookup time appears as `null`. The current source counts can change after the app received its last list.
 
-To include what you saw, choose the **TV app (optional)**. The preview shows the latest list Polyfin sent to that app for this viewer and title, if available. The TV can still be showing an older list.
+To include what you saw, choose the **TV app (optional)**. The preview shows the latest details list Polyfin sent to that app for this viewer and title, along with any associated playback counts. The TV can still be showing an older list. The report omits device identifiers, media links and file names.
 
 - Enter the number on the app's counter and the number of choices you can see in its menu. Leave either count blank if you did not check it. Enter zero for an empty list.
 - Choose where the saved version appeared and what played when you pressed Play. Leave either answer at **Not checked** if you are unsure.

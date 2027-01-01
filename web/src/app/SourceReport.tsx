@@ -112,6 +112,8 @@ function TVResults({
             {last?.versions != null
               ? [
                   words.sent(last.versions),
+                  last.playback &&
+                    `${text.menuPlayback} · ${text.menuCounts(last.playback.versions, last.playback.withTracks)}`,
                   last.remembered && text.menuRemembered[last.remembered],
                   last.pending ? text.menuPending : last.incomplete && text.menuIncomplete,
                 ]

@@ -119,6 +119,7 @@ test('a partial refresh keeps the previous server count separate from the curren
       ...Array(5).fill({
         ...menu,
         app: privateText,
+        playback: { versions: privateText, withTracks: 24 },
         incomplete: privateText,
         previousVersions: privateText,
         remembered: privateText,
@@ -167,6 +168,7 @@ test('a partial refresh keeps the previous server count separate from the curren
   assert.equal(report.menusNewestFirst[2].incomplete, true)
   assert.equal(report.menusNewestFirst[2].previousVersions, 12)
   assert.equal(report.menusNewestFirst[3].app, null)
+  assert.equal(report.menusNewestFirst[3].playback, undefined)
   assert.equal(report.menusNewestFirst[3].incomplete, false)
   assert.equal(report.menusNewestFirst[3].previousVersions, null)
   assert.equal(report.menusNewestFirst[3].remembered, null)
@@ -192,6 +194,7 @@ test('TV observations distinguish the app counter, visible choices and playback 
     app: 'Moonfin',
     at,
     versions: 58,
+    playback: { versions: 58, withTracks: 24, url: privateText },
     remembered: 'first' as const,
     withTracks: 5,
     pending: false,
@@ -207,6 +210,12 @@ test('TV observations distinguish the app counter, visible choices and playback 
   const original = report.text()
   assert.equal(Object.hasOwn(JSON.parse(original), 'observedTV'), false)
   menu.versions = 12
+  menu.playback.withTracks = 12
+  assert.deepEqual(JSON.parse(original).menusNewestFirst[1].playback, {
+    versions: 58,
+    withTracks: 24,
+  })
+  assert.equal(original.includes(privateText), false)
   assert.equal(report.menus.find((row) => row.app === 'Moonfin')?.versions, 58)
   const observed = {
     app: 'Moonfin',

@@ -313,6 +313,12 @@ function VersionMenus({ menus }: { menus: NonNullable<TitleVersions['menus']> })
               <>
                 <time dateTime={menu.at}>{clock.format(new Date(menu.at))}</time>
                 <span>{text.menuCounts(menu.versions, menu.withTracks)}</span>
+                {menu.playback && (
+                  <span>
+                    {text.menuPlayback} ·{' '}
+                    {text.menuCounts(menu.playback.versions, menu.playback.withTracks)}
+                  </span>
+                )}
                 {menu.previousVersions !== undefined && menu.previousVersions !== menu.versions && (
                   <span>{text.menuPrevious(menu.previousVersions)}</span>
                 )}

@@ -4558,6 +4558,8 @@ export type TitleVersions = {
     app: string
     versions: number
     withTracks: number
+    /** First list requested for playback after opening this title on the same TV. */
+    playback?: { versions: number; withTracks: number }
     previousVersions?: number
     remembered?: 'first' | 'later' | 'missing'
     pending: boolean

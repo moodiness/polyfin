@@ -73,7 +73,8 @@ const versions: typeof en = {
     sources: 'Stream per fonte',
     menus: 'Ultime risposte alle app TV',
     menusHelp:
-      'Le ultime cinque schede di questo account, dalla più recente. Il tempo indica quanto ha impiegato Polyfin a preparare l’elenco delle versioni. L’app può applicare altri filtri.',
+      'Le ultime cinque schede di questo account, dalla più recente. Il tempo indica la preparazione della lista delle versioni. Se lo stesso televisore richiede una lista per la riproduzione entro due minuti, puoi confrontare le due risposte. L’app può filtrare le liste.',
+    menuPlayback: 'Risposta per la riproduzione',
     menuPending: 'Fonti in attesa',
     menuIncomplete: 'Richiesta a una fonte non riuscita',
     menuCounts: (total: number, tracks: number) =>

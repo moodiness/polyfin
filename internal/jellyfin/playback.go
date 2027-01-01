@@ -497,6 +497,7 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.logAppRequest(r, body)
+	listRequested := request.MediaSourceId == ""
 	if !ticksFitDuration(request.StartTimeTicks.value) {
 		b.add("startTimeTicks", notValid(strconv.FormatInt(request.StartTimeTicks.value, 10)))
 	}
@@ -877,6 +878,9 @@ func (h *Handler) playbackInfo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	request.trace.ready(session, chosen.decision)
+	if listRequested && opened == item.ID {
+		h.recordTVPlayback(r.Context(), user, item, sources, arrived)
+	}
 	writePlaybackInfo(w, sources, session)
 }
 

@@ -310,6 +310,50 @@ func (s *Service) learnTraits(ctx context.Context, r record, meta stremio.Meta, 
 	}
 }
 
+// ratingTitles reads each series or folder once for the page. A child
+// keeps its own place and overrides, even when it shares its parent's
+// rating with other entries. A missing parent leaves the child as it was.
+func (s *Service) ratingTitles(ctx context.Context, records []record, screen func(Kind) bool) []record {
+	titles := slices.Clone(records)
+	children := make(map[accounts.ID][]int)
+	var ids []accounts.ID
+	for i, r := range records {
+		if !screen(r.Kind) {
+			continue
+		}
+		var holder accounts.ID
+		switch {
+		case r.Kind == KindSeason || r.Kind == KindEpisode:
+			holder = r.seriesItemID()
+		case r.folderVideo():
+			holder = r.folderItemID()
+		default:
+			continue
+		}
+		if len(children[holder]) == 0 && !isPreloaded(ctx, holder) {
+			ids = append(ids, holder)
+		}
+		children[holder] = append(children[holder], i)
+	}
+	ahead := ctx
+	if len(ids) > 1 {
+		ahead = s.WithRecords(ctx, ids...)
+	}
+	for id, indexes := range children {
+		read := ahead
+		if isPreloaded(ctx, id) {
+			read = ctx
+		}
+		if parent, err := s.load(read, id); err == nil {
+			for _, i := range indexes {
+				titles[i] = parent
+			}
+		}
+	}
+	s.storedTraits(ctx, titles)
+	return titles
+}
+
 // visible keeps the records of the items the user's parental control and
 // blocked genres let them reach, and the request's rating filter keeps (see
 // ratingfilter.go), in order. Seasons and episodes are judged by their
@@ -323,23 +367,7 @@ func (s *Service) visible(ctx context.Context, v view, records []record) (kept [
 	if !v.narrows() || len(records) == 0 {
 		return records, false
 	}
-	titles := make([]record, len(records))
-	for i, r := range records {
-		titles[i] = r
-		var holder accounts.ID
-		switch {
-		case (r.Kind == KindSeason || r.Kind == KindEpisode) && v.screens(r.Kind):
-			holder = r.seriesItemID()
-		case r.folderVideo() && v.screens(r.Kind):
-			holder = r.folderItemID()
-		}
-		if holder != (accounts.ID{}) {
-			if title, err := s.load(ctx, holder); err == nil {
-				titles[i] = title
-			}
-		}
-	}
-	s.storedTraits(ctx, titles)
+	titles := s.ratingTitles(ctx, records, v.screens)
 	allowed := make([]bool, len(records))
 	var unknown, stale []int
 	for i, r := range titles {
@@ -503,12 +531,28 @@ func (s *Service) lookUpTraits(ctx context.Context, v view, titles []record, ind
 	}
 	done := make(chan result, len(indexes))
 	started := 0
+	// Children sharing a parent row must consume one lookup slot between
+	// them. Keep independently supplied descriptions of the same ID apart.
+	type lookupKey struct {
+		id   accounts.ID
+		meta *stremio.Meta
+	}
+	first := make(map[lookupKey]int)
+	others := make(map[int][]int)
 	for at, i := range indexes {
 		title := titles[i]
 		if title.Meta == nil {
 			continue
 		}
 		pending[at] = true
+		if title.Kind == KindSeries || title.Kind == KindFolder {
+			key := lookupKey{title.ID, title.Meta}
+			if original, ok := first[key]; ok {
+				others[original] = append(others[original], at)
+				continue
+			}
+			first[key] = at
+		}
 		if v.lookups.Add(1) > maxRatingLookups {
 			continue
 		}
@@ -567,6 +611,9 @@ func (s *Service) lookUpTraits(ctx context.Context, v view, titles []record, ind
 		select {
 		case r := <-done:
 			found[r.at], pending[r.at] = r.traits, false
+			for _, at := range others[r.at] {
+				found[at], pending[at] = r.traits, false
+			}
 		case <-wait:
 			return found, pending
 		case <-ctx.Done():

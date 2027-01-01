@@ -122,6 +122,15 @@ type VersionMenu struct {
 	Elapsed          time.Duration
 	PreviousVersions int    // Last complete count for this app, if any.
 	Remembered       string // Position of the saved choice, without its identity.
+	Playback         *PlaybackCounts
+	device           accounts.ID // Correlate requests in memory only.
+}
+
+// PlaybackCounts describes the first full PlaybackInfo reply following
+// a TV details request. Apps can omit versions without any tracks.
+type PlaybackCounts struct {
+	Versions   int `json:"versions"`
+	WithTracks int `json:"withTracks"`
 }
 
 const menuLife = 24 * time.Hour
@@ -186,7 +195,7 @@ func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, ite
 		return
 	}
 	now := time.Now()
-	menu := VersionMenu{At: now, App: app, Versions: len(sources), Elapsed: now.Sub(start)}
+	menu := VersionMenu{At: now, App: app, Versions: len(sources), Elapsed: now.Sub(start), device: c.Device.ID}
 	var remembered string
 	if id, ok := choices.ByItem[item.ID]; err == nil && ok {
 		remembered = id.String()
@@ -206,6 +215,39 @@ func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, ite
 	}
 	h.menus.Update(versionPageKey{user.ID, item.ID}, func(kept menuHistory, _ bool) (menuHistory, bool) {
 		return kept.add(menu, state), true
+	})
+}
+
+// A TV may ask for PlaybackInfo to replace a placeholder. Keep both
+// counts without treating a play as a new menu or changing wait targets.
+func (h *Handler) recordTVPlayback(ctx context.Context, user accounts.User, item library.Item, sources []MediaSourceInfo, arrived time.Time) {
+	c := callerFrom(ctx)
+	app := versionMenuApp(c)
+	if app == "" || c.User.ID != user.ID || c.Device.ID == (accounts.ID{}) || ctx.Err() != nil ||
+		(item.Kind != library.KindMovie && item.Kind != library.KindEpisode) {
+		return
+	}
+	counts := PlaybackCounts{Versions: len(sources)}
+	for i := range sources {
+		if len(sources[i].MediaStreams) > 0 {
+			counts.WithTracks++
+		}
+	}
+	h.menus.Update(versionPageKey{user.ID, item.ID}, func(kept menuHistory, _ bool) (menuHistory, bool) {
+		for i, menu := range kept.recent {
+			if menu.App != app || menu.device != c.Device.ID {
+				continue
+			}
+			// A later opening has its own reply. Never attach a slow
+			// response to it, or fall back to an older visit.
+			if age := arrived.Sub(menu.At); age < 0 || age > 2*time.Minute || menu.Playback != nil {
+				break
+			}
+			kept.recent = slices.Clone(kept.recent)
+			kept.recent[i].Playback = &counts
+			return kept, true
+		}
+		return kept, false
 	})
 }
 

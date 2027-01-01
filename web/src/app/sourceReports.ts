@@ -63,6 +63,13 @@ export type ReportData =
   | { area: 'addon'; data: AddonHealth }
   | { area: 'versions'; data: Pick<TitleVersions, 'pending' | 'pin' | 'menus' | 'sources'> }
 
+function playbackCounts(counts?: { versions: number; withTracks: number }) {
+  const versions = measurement(counts?.versions)
+  const withTracks = measurement(counts?.withTracks)
+  if (versions === null || withTracks === null || withTracks > versions) return
+  return { versions, withTracks }
+}
+
 function details(input: ReportData) {
   switch (input.area) {
     case 'guide': {
@@ -165,6 +172,7 @@ function details(input: ReportData) {
           app: code(menu.app, tvApps),
           versions: measurement(menu.versions),
           withTracks: measurement(menu.withTracks),
+          playback: playbackCounts(menu.playback),
           previousVersions: measurement(menu.previousVersions),
           remembered: code(menu.remembered, positions),
           pending: menu.pending === true,

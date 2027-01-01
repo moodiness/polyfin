@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.190.0':
+          'Filtrar episódios por classificação indicativa exige menos consultas. O diagnóstico de TV compara as versões enviadas na ficha e na reprodução. Os canais podem voltar a ser associados mesmo se outro guia estiver indisponível.',
         '0.189.0':
           'Aplicativos que precisam de legendas gravadas na imagem agora podem exibir faixas ASS e SSA. Com as cópias do Xtream ativadas, um filme salvo com o ID do IMDb pode encontrar sua versão pelo TMDB e aparecer uma só vez na busca.',
         '0.188.0':

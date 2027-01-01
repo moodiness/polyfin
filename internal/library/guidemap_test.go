@@ -135,6 +135,43 @@ func TestGuideRetriesMissingChannelsOnSchedule(t *testing.T) {
 	check(2*time.Hour, 4, "")
 }
 
+func TestGuideChannelRetrySurvivesAnotherGuidesDownloadFailure(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	now := time.Now().UTC().Truncate(time.Minute)
+	at := &clock{now: now}
+	e.service.SetClock(at.Now)
+	e.setting(func(s *accounts.Settings) { s.LiveTvRefreshHours = 12 })
+	addon := newSectionsAddon(nil, false, map[string][]stremio.Meta{wholeLive: {tvChannel("news", "News")}})
+	addon.status[wholeLive] = 503
+	e.installServing(scope, addon)
+	key := addons.LibraryKey{AddonID: e.installedID(scope, "sections"), CatalogType: "tv", CatalogID: "live"}
+	guide := newGuideServer(t, `<tv><channel id="local"><display-name>News</display-name></channel>`+
+		programme("local", now.Add(-time.Hour), now.Add(24*time.Hour), "Local")+`</tv>`)
+	broken := newGuideServer(t, "")
+	broken.set("", 503)
+	before, err := e.service.SetCatalogGuides(ctx, scope, key, []addons.GuideAddress{{URL: guide.url}, {URL: broken.url}})
+	if err != nil || before.Guides[0].Error != GuideChannelsUnreachable || before.Guides[1].Failures != 1 {
+		t.Fatalf("initial guides: %v, %v", before.Guides, err)
+	}
+	addon.set(func(a *sectionsAddon) { delete(a.status, wholeLive) })
+	at.advance(GuideCheck)
+	if err := e.service.RefreshGuides(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	after, err := e.service.CatalogGuides(ctx, scope, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := after.Guides[0]; g.Error != "" || after.Mapped != 1 || g.Generation != before.Guides[0].Generation || guide.downloads.Load() != 1 {
+		t.Errorf("saved guide: %q, %d mapped, %d downloads", g.Error, after.Mapped, guide.downloads.Load())
+	}
+	if g := after.Guides[1]; g.Error != guideUnreachable || g.Failures != 2 || g.RetryAt == nil || !g.RetryAt.Equal(at.Now().Add(15*time.Minute)) {
+		t.Errorf("other guide: %q, %d failures, next %v", g.Error, g.Failures, g.RetryAt)
+	}
+}
+
 func TestGuideRetryKeepsMatchesUntilAllSectionsReturn(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

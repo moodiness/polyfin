@@ -151,11 +151,32 @@ func (s *Service) RefreshGuides(ctx context.Context, all bool) error {
 				!serverfile.Changed(g.URL, g.CheckedAt, g.Error == guideFileUnreadable)
 		})
 		if len(due) > 0 || len(c.Guides) > 1 {
-			if err := s.refreshCatalog(ctx, c, due, false); err != nil && !errors.Is(err, addons.ErrInvalidLibrary) {
+			if err := s.refreshCatalog(ctx, c, due, false); err != nil {
+				if errors.Is(err, addons.ErrInvalidLibrary) {
+					continue
+				}
 				return err
 			}
 		}
-		if len(due) == 0 && !c.Addon.IPTV() && awaitingChannels(c) {
+		if c.Addon.IPTV() || !awaitingChannels(c) {
+			continue
+		}
+		if len(due) > 0 {
+			// A second guide's failed download must not use up the
+			// channel retry for a guide already saved. A successful
+			// download has already tried to match the new generation.
+			current, err := s.addons.LiveCatalogOf(ctx, c.Scope, c.Key)
+			if err != nil && !errors.Is(err, addons.ErrInvalidLibrary) {
+				return err
+			}
+			if err != nil || !current.Addon.Enabled || !slices.EqualFunc(c.Guides, current.Guides, func(a, b addons.Guide) bool {
+				return a.ID == b.ID && a.Generation == b.Generation
+			}) {
+				continue
+			}
+			c = current
+		}
+		if awaitingChannels(c) {
 			pending = append(pending, c)
 		}
 	}

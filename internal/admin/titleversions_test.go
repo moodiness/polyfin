@@ -15,7 +15,7 @@ func (tvMenuVersions) ExplainVersions(context.Context, accounts.User, accounts.I
 	return jellyfin.VersionsExplanation{Menus: []jellyfin.VersionMenu{
 		{App: "Moonfin", Versions: 4, PreviousVersions: 12, Incomplete: true},
 		{App: "Moonfin", Versions: 4, PreviousVersions: 12, Pending: true},
-		{App: "Moonfin", Versions: 12},
+		{App: "Moonfin", Versions: 12, Playback: &jellyfin.PlaybackCounts{Versions: 58, WithTracks: 24}},
 	}}, nil
 }
 
@@ -31,6 +31,10 @@ func TestVersionsPageDistinguishesFailedAndPendingTVLookups(t *testing.T) {
 		t.Fatalf("versions: %d %+v", status, page)
 	}
 	failed, pending, ready := page.Menus[0], page.Menus[1], page.Menus[2]
+	counts, ok := ready["playback"].(map[string]any)
+	if !ok || len(counts) != 2 || counts["versions"] != float64(58) || counts["withTracks"] != float64(24) || failed["playback"] != nil {
+		t.Fatalf("playback counts: %+v", page.Menus)
+	}
 	if failed["incomplete"] != true || failed["pending"] != false || failed["previousVersions"] != float64(12) ||
 		pending["incomplete"] != nil || pending["pending"] != true || ready["incomplete"] != nil || ready["pending"] != false {
 		t.Fatalf("TV lookup states: %+v", page.Menus)

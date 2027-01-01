@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.190.0':
+          'Filtering episodes by age rating takes fewer database queries. TV diagnostics compare the versions sent on the title page and for playback. Channel matching can resume while another guide is offline.',
         '0.189.0':
           'Apps that need subtitles drawn on the video can now show ASS and SSA tracks. With Xtream copies enabled, a movie saved by its IMDb ID can find its TMDB version and appear once in search.',
         '0.188.0':

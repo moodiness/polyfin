@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.190.0':
+          'Filtrar episodios por edad requiere menos consultas. El diagnóstico de TV compara las versiones enviadas en la ficha y al reproducir. Los canales se pueden volver a asociar aunque otra guía no esté disponible.',
         '0.189.0':
           'Las aplicaciones que necesitan subtítulos incrustados en el vídeo ya pueden mostrar pistas ASS y SSA. Con las copias de Xtream activadas, una película guardada con su ID de IMDb puede encontrar su versión mediante TMDB y aparecer una sola vez en la búsqueda.',
         '0.188.0':
