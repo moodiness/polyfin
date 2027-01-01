@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.192.0':
+          'Die Filter für „Weiterschauen“ sind bei langem Verlauf schneller. Ausgeblendete Serien führen nicht mehr zu doppelten Folgen auf der nächsten Seite. Live-TV-Sender teilen sich den Speicherplatz zum Zurückspulen gerechter.',
         '0.191.0':
           'Bei einem langen Wiedergabeverlauf lädt die Liste der gesehenen Folgen einer Serie oder Staffel schneller. Das gilt auch für „Weiterschauen“, wenn eine App die Titel einer einzelnen Bibliothek abruft.',
         '0.190.0':

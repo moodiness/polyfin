@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.192.0':
+          'Continue Watching filters load faster on long histories. Hidden series no longer cause repeated episodes across pages. Live TV channels share rewind space more fairly.',
         '0.191.0':
           'With a long watch history, watched episodes load faster when you open a series or season. Continue Watching also loads faster when an app requests it for one library.',
         '0.190.0':

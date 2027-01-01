@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.192.0':
+          'Los filtros de «Seguir viendo» son más rápidos con historiales largos. Las series ocultas ya no hacen que se repitan episodios entre páginas. Los canales de TV en directo se reparten mejor el espacio para retroceder.',
         '0.191.0':
           'Si tienes un historial largo, la lista de episodios vistos de una serie o temporada se carga más rápido. Lo mismo ocurre con «Seguir viendo» cuando una aplicación solicita los títulos de una sola biblioteca.',
         '0.190.0':

@@ -37,8 +37,8 @@ func oneResumePerSeries(entries []userdata.Entry) []userdata.Entry {
 // response. These dates never enter the episode's stored user data.
 type watchingDates map[accounts.ID]*Time
 
-// combinedPage merges the two newest-first lists before paging. Prefer
-// resume points on ties and describe only the suggestions on this page.
+// combinedPage merges the two newest-first lists before paging. Resume
+// points win ties. Only visible suggestions count toward the page.
 func (h *Handler) combinedPage(ctx context.Context, user accounts.User, resumes []userdata.Entry, items []library.Item, q nextUpQuery, playing map[accounts.ID]bool, start, limit int) ([]library.Item, int, error) {
 	q.byPlayDate = true
 	next, err := h.nextUpEntries(ctx, user, q)
@@ -72,7 +72,7 @@ func (h *Handler) combinedPage(ctx context.Context, user accounts.User, resumes 
 	for ; i < len(items); i++ {
 		row = append(row, nextUpEntry{resume: &items[i]})
 	}
-	return h.describeNextUp(ctx, user, row, start, limit, q.dates)
+	return h.describeNextUp(ctx, user, row, start, limit, q)
 }
 
 // A stale card should not hide a different episode or a series in

@@ -110,7 +110,15 @@ var resumeKinds = []library.Kind{library.KindMovie, library.KindVideo, library.K
 // series they hid or dropped on a tracking service (see
 // userdata.Store.Dropped), are left out.
 func (h *Handler) resumeItems(ctx context.Context, user accounts.User, entries []userdata.Entry, kinds []library.Kind) ([]library.Item, error) {
-	items, err := h.Library.ItemsOf(ctx, user, entryIDs(entries), kinds)
+	dropped, err := h.UserData.DroppedSeries(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	return h.resumeBatch(ctx, user, entryIDs(entries), kinds, dropped)
+}
+
+func (h *Handler) resumeBatch(ctx context.Context, user accounts.User, ids []accounts.ID, kinds []library.Kind, dropped map[accounts.ID]bool) ([]library.Item, error) {
+	items, err := h.Library.ItemsOf(ctx, user, ids, kinds)
 	if err != nil {
 		return nil, err
 	}
@@ -118,14 +126,21 @@ func (h *Handler) resumeItems(ctx context.Context, user accounts.User, entries [
 	if err != nil {
 		return nil, err
 	}
-	dropped, err := h.UserData.DroppedSeries(ctx, user.ID)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(hidden.Without(items), func(item library.Item) bool {
-		return !versioned(item.Kind) && item.Kind != library.KindReplay ||
+	return slices.DeleteFunc(items, func(item library.Item) bool {
+		return hidden.Hides(item) || !versioned(item.Kind) && item.Kind != library.KindReplay ||
 			item.Kind == library.KindEpisode && dropped[item.SeriesID]
 	}), nil
+}
+
+// Read enough candidates to fill the page. A run of misses doubles the
+// next batch up to 128, without reading ahead on a page with no gaps.
+func watchingBatch[T any](candidates []T, scanned, kept, need int) []T {
+	left := candidates[scanned:]
+	if need < 0 {
+		return left
+	}
+	skipped := scanned - kept
+	return left[:min(len(left), max(need-kept, min(skipped, 128)))]
 }
 
 // homeExcluded returns those of titles that only the libraries user left
@@ -178,11 +193,6 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	entries, err := h.UserData.Resumable(r.Context(), user.ID)
-	if err != nil {
-		h.internalError(w, r, err)
-		return
-	}
 	// Only the kinds asked are described.
 	keep := itemTypeFilter(r)
 	var kinds []library.Kind
@@ -200,13 +210,37 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 		slices.Contains(kinds, library.KindEpisode) && h.combineHome(r, user)
 	var suggestions nextUpQuery
 	if combined {
-		entries = oneResumePerSeries(entries)
 		suggestions.dates = make(watchingDates)
+		suggestions.skipCount = !countAll
 		b.nextUpOptions(r, &suggestions)
 		if len(b) != 0 {
 			validationProblem(w, b)
 			return
 		}
+	}
+	if !countAll && limit == 0 {
+		h.writeItems(w, r, user, nil, start, 0)
+		return
+	}
+	var entries []userdata.Entry
+	var ids []accounts.ID
+	var err error
+	if combined {
+		// The merge needs the series and date of each resume point,
+		// including those beyond this page.
+		entries, err = h.UserData.Resumable(r.Context(), user.ID)
+		entries = oneResumePerSeries(entries)
+		ids = entryIDs(entries)
+	} else {
+		ids, err = h.UserData.ResumeIDs(r.Context(), user.ID)
+	}
+	var dropped map[accounts.ID]bool
+	if err == nil && len(ids) != 0 && slices.Contains(kinds, library.KindEpisode) {
+		dropped, err = h.UserData.DroppedSeries(r.Context(), user.ID)
+	}
+	if err != nil {
+		h.internalError(w, r, err)
+		return
 	}
 	// Continue Watching can describe several episodes from the same
 	// source, even without Next Up. Recheck it on the next request.
@@ -215,21 +249,16 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 	if excludeActive {
 		playing = h.playingItems(r, user)
 	}
-	// Without a total to count, as the home asks, only the entries the
-	// page needs are described, in order, more as some are left out:
-	// those past it would not change the answer.
+	// Without a total to count, stop once the page is full.
 	need := -1
 	if !countAll && limit >= 0 {
 		need = max(start, 0) + limit
 	}
 	var items []library.Item
-	for next := 0; next < len(entries) && (need < 0 || len(items) < need); {
-		batch := entries[next:]
-		if need >= 0 {
-			batch = batch[:min(len(batch), need-len(items))]
-		}
+	for next := 0; next < len(ids) && (need < 0 || len(items) < need); {
+		batch := watchingBatch(ids, next, len(items), need)
+		described, err := h.resumeBatch(r.Context(), user, batch, kinds, dropped)
 		next += len(batch)
-		described, err := h.resumeItems(r.Context(), user, batch, kinds)
 		if err != nil {
 			h.internalError(w, r, err)
 			return
@@ -243,12 +272,15 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 			h.internalError(w, r, err)
 			return
 		}
+		if need >= 0 {
+			described = described[:min(len(described), need-len(items))]
+		}
 		items = append(items, described...)
 	}
 	page := window(items, start, limit)
 	total := len(items)
 	// Even a full page of resume points may be older than a suggestion.
-	if combined && (countAll || limit != 0) {
+	if combined {
 		page, total, err = h.combinedPage(r.Context(), user, entries, items, suggestions, playing, start, limit)
 		if err != nil {
 			h.internalError(w, r, err)
@@ -297,6 +329,7 @@ type nextUpQuery struct {
 	series, parent                         *accounts.ID
 	cutoff                                 *time.Time
 	resumable, rewatching, noFirst, played bool
+	skipCount                              bool
 	// A combined row ranks suggestions by the play they follow.
 	// Only the HTTP responses need to collect those dates.
 	byPlayDate bool
@@ -333,8 +366,8 @@ func (b bindErrors) nextUpOptions(r *http.Request, q *nextUpQuery) {
 // rewatch (see library.RewatchEpisode). The series the user hid, and
 // those they took off Next Up (see nextupremoved.go), both entries of a
 // rewatch included, are left out, unless asked for by seriesId, as their
-// page does. It reads what Polyfin keeps of each series (see
-// library.Service.NextUp), and describes only the episodes of the page.
+// page does. It checks access to the stored episodes (see
+// library.Service.NextUp) before counting them toward the page.
 func (h *Handler) nextUp(w http.ResponseWriter, r *http.Request) {
 	b := bindErrors{}
 	start, limit := b.paging(r, -1)
@@ -349,9 +382,8 @@ func (h *Handler) nextUp(w http.ResponseWriter, r *http.Request) {
 		q.resumable = value
 	}
 	b.nextUpOptions(r, &q)
-	countAll := true
 	if value, set := b.bool(r, "enableTotalRecordCount"); set {
-		countAll = value
+		q.skipCount = !value
 	}
 	options := dtoOptionsOf(r, b)
 	user, ok := h.viewer(w, r, b, notFoundProblem)
@@ -382,7 +414,7 @@ func (h *Handler) nextUp(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, err)
 		return
 	}
-	if !countAll {
+	if q.skipCount {
 		total = 0
 	}
 	h.writeListed(w, r, user, page, start, total, options)
@@ -410,21 +442,26 @@ func (h *Handler) nextUpPage(ctx context.Context, user accounts.User, q nextUpQu
 	if err != nil {
 		return nil, 0, err
 	}
-	return h.describeNextUp(ctx, user, entries, start, limit, q.dates)
+	return h.describeNextUp(ctx, user, entries, start, limit, q)
 }
 
-func (h *Handler) describeNextUp(ctx context.Context, user accounts.User, entries []nextUpEntry, start, limit int, dates watchingDates) ([]library.Item, int, error) {
-	// Only the episodes of the page are described, in order, more as some
-	// are left out: those of a series the user can no longer reach, as
-	// parental control tells, or that Polyfin can no longer list. The
-	// total leaves out those found so.
-	total := len(entries)
-	var page []library.Item
-	for next := min(max(start, 0), len(entries)); next < len(entries) && (limit < 0 || len(page) < limit); {
-		batch := entries[next:]
-		if limit >= 0 {
-			batch = batch[:min(len(batch), limit-len(page))]
+func (h *Handler) describeNextUp(ctx context.Context, user accounts.User, entries []nextUpEntry, start, limit int, q nextUpQuery) ([]library.Item, int, error) {
+	// The saved choices ignore parental controls. Count visible episodes
+	// toward the offset, or a gap on one page repeats a card on the next.
+	// A restricted user's total also needs the choices past this page.
+	start = max(start, 0)
+	need := -1
+	if limit >= 0 && (q.skipCount || !user.Restricted()) {
+		if limit == 0 || start >= len(entries) {
+			return nil, len(entries), nil
 		}
+		need = start + min(limit, len(entries)-start)
+	}
+	total := len(entries)
+	visible := 0
+	var page []library.Item
+	for next := 0; next < len(entries) && (need < 0 || visible < need); {
+		batch := watchingBatch(entries, next, visible, need)
 		next += len(batch)
 		picks := make([]library.SeriesEpisode, 0, len(batch))
 		for _, e := range batch {
@@ -437,15 +474,22 @@ func (h *Handler) describeNextUp(ctx context.Context, user accounts.User, entrie
 			return nil, 0, err
 		}
 		for _, e := range batch {
+			item, ok := described[e.episode]
+			if e.resume == nil && !ok {
+				total--
+				continue
+			}
+			visible++
+			if visible <= start || limit >= 0 && len(page) == limit {
+				continue
+			}
 			if e.resume != nil {
 				page = append(page, *e.resume)
-			} else if item, ok := described[e.episode]; ok {
-				page = append(page, item)
-				if dates != nil && e.date != nil {
-					dates[item.ID] = new(Time(*e.date))
-				}
 			} else {
-				total--
+				page = append(page, item)
+				if q.dates != nil && e.date != nil {
+					q.dates[item.ID] = new(Time(*e.date))
+				}
 			}
 		}
 	}

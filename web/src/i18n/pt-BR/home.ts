@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.192.0':
+          'Os filtros de “Continuar assistindo” ficaram mais rápidos em históricos longos. As séries ocultas não fazem mais episódios se repetirem entre páginas. Os canais de TV ao vivo dividem melhor o espaço para voltar na transmissão.',
         '0.191.0':
           'Se o seu histórico for longo, a lista de episódios assistidos de uma série ou temporada carrega mais rápido. O mesmo vale para “Continuar assistindo” quando o aplicativo pede os títulos de uma única biblioteca.',
         '0.190.0':

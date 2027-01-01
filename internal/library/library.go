@@ -2971,7 +2971,7 @@ func (s *Service) describeItems(ctx context.Context, v view, ids []accounts.ID, 
 	}
 	// Seasons and episodes are described from their series, and tracks
 	// show their albums' artwork, read together rather than one by one.
-	if ctx, err = s.withPreloaded(ctx, unloadedParents(ctx, records)); err != nil {
+	if ctx, err = s.withPreloaded(ctx, unloadedParents(ctx, records, byID, kinds)); err != nil {
 		return nil, nil, err
 	}
 	ctx = s.localMetasAhead(ctx, v, records, byID, kinds)
@@ -3162,24 +3162,26 @@ func localAhead(ctx context.Context, folder accounts.ID, id string) (stremio.Met
 // read ahead in ctx, and albums among records: an album described with
 // its songs may be stored anew as it is (see musicDetails), which a row
 // read ahead would hide.
-func unloadedParents(ctx context.Context, records []record) []accounts.ID {
+func unloadedParents(ctx context.Context, records []record, byID map[accounts.ID]record, kinds []Kind) []accounts.ID {
 	var parents []accounts.ID
 	seen := map[accounts.ID]bool{}
-	listed := make(map[accounts.ID]bool, len(records))
 	for _, r := range records {
-		listed[r.ID] = true
-	}
-	for _, r := range records {
+		if kinds != nil && !slices.Contains(kinds, r.Kind) {
+			continue
+		}
 		var id accounts.ID
 		switch {
 		case r.Kind == KindSeason || r.Kind == KindEpisode:
 			id = r.seriesItemID()
 		case AudioKind(r.Kind) && r.Music != nil && r.Addon != nil:
 			ref := r.Music.albumRef(*r.Addon)
-			if ref == "" || listed[itemID(ref)] {
+			if ref == "" {
 				continue
 			}
 			id = itemID(ref)
+			if _, listed := byID[id]; listed {
+				continue
+			}
 		default:
 			continue
 		}

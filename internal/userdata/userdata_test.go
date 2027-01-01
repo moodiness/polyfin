@@ -90,7 +90,7 @@ func TestSeriesAndSeasonsCountTheirEpisodes(t *testing.T) {
 
 func TestListsFollowWhatUsersDid(t *testing.T) {
 	t.Parallel()
-	store, alice, _ := setup(t)
+	store, alice, bob := setup(t)
 	start := time.Date(2026, 10, 2, 20, 0, 0, 0, time.UTC)
 	resume := func(id accounts.ID, at time.Time) {
 		t.Helper()
@@ -116,6 +116,12 @@ func TestListsFollowWhatUsersDid(t *testing.T) {
 	}
 	if ids := entryIDs(resumable); len(ids) != 3 || ids[0] != (accounts.ID{2}) || ids[1] != (accounts.ID{1}) || ids[2] != (accounts.ID{3}) {
 		t.Errorf("resumable: %v", ids)
+	}
+	if ids, err := store.ResumeIDs(t.Context(), alice); err != nil || !slices.Equal(ids, entryIDs(resumable)) {
+		t.Errorf("resume IDs: %v, %v", ids, err)
+	}
+	if ids, err := store.ResumeIDs(t.Context(), bob); err != nil || len(ids) != 0 {
+		t.Errorf("another user's resume IDs: %v, %v", ids, err)
 	}
 	if favorites, err := store.Favorites(t.Context(), alice); err != nil || len(favorites) != 1 || favorites[0].Item != (accounts.ID{4}) {
 		t.Errorf("favorites: %v %v", entryIDs(favorites), err)

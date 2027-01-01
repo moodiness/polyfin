@@ -369,6 +369,40 @@ func TestLiveBuffersKeepWithinTheDisk(t *testing.T) {
 	}
 }
 
+// A channel can be busy while the other buffers are trimmed. Counting
+// its bytes but dropping only from the others costs them rewind time
+// they cannot recover on the next pass.
+func TestBusyLiveBufferDoesNotShortenAnotherChannel(t *testing.T) {
+	t.Parallel()
+	const share = liveWindow + 5
+	channel := func(n int) *live {
+		l := &live{}
+		for i := range n {
+			l.buffer.segments = append(l.buffer.segments, bufferedSegment{number: i, duration: time.Second, size: 1})
+			l.buffer.length += time.Second
+			l.buffer.bytes++
+		}
+		return l
+	}
+	short, long := channel(share), channel(2*share)
+	m := &Manager{lives: map[Key]*live{{Version: "short"}: short, {Version: "long"}: long}}
+	m.BufferLives(func() LiveBuffer { return LiveBuffer{Length: time.Hour, Bytes: 2 * share} })
+	// The longer channel starts opening an input during the disk check.
+	m.diskFree = func(string) (int64, int64, string, bool) {
+		if !long.mu.TryLock() {
+			t.Fatal("the disk check holds the channel lock")
+		}
+		return 1 << 40, 0, "", true
+	}
+	m.capBuffers()
+	long.mu.Unlock()
+	m.diskFree = func(string) (int64, int64, string, bool) { return 1 << 40, 0, "", true }
+	m.capBuffers()
+	if a, b := len(short.buffer.segments), len(long.buffer.segments); a != share || b != share {
+		t.Fatalf("kept %d and %d segments, want %d each", a, b, share)
+	}
+}
+
 // The playlist written from the buffer names each run's initialization
 // segment, and counts the discontinuities that left it.
 func TestTheLiveBufferPlaylistCountsDiscontinuities(t *testing.T) {

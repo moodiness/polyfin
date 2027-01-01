@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.192.0':
+          'Les filtres de «\u202fContinuer de regarder\u202f» sont plus rapides sur les longs historiques. Les séries masquées ne provoquent plus de doublons entre les pages. Les chaînes TV se partagent mieux l’espace de retour en arrière.',
         '0.191.0':
           'Si votre historique est long, la liste des épisodes vus d’une série ou d’une saison s’affiche plus vite. C’est aussi le cas de «\u202fContinuer de regarder\u202f» quand une application demande les titres d’une seule bibliothèque.',
         '0.190.0':
