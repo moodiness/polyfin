@@ -64,6 +64,8 @@ const home: typeof en = {
       installed: 'Versión instalada',
       all: 'Todas las versiones',
       highlights: {
+        '0.189.0':
+          'Las aplicaciones que necesitan subtítulos incrustados en el vídeo ya pueden mostrar pistas ASS y SSA. Con las copias de Xtream activadas, una película guardada con su ID de IMDb puede encontrar su versión mediante TMDB y aparecer una sola vez en la búsqueda.',
         '0.188.0':
           'Si un complemento deja de responder, Polyfin vuelve a intentar cargar los episodios de «A continuación» y «Próximamente» al cabo de diez minutos. La comprobación de los canales con varias guías de TV es más rápida.',
         '0.187.0':

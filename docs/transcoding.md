@@ -13,7 +13,7 @@ Polyfin picks the lightest way an app can play a file:
 | Direct play | The app supports the file | Redirects the app to the stream, and stays out of the video path |
 | Repackage | The app plays the video but not the container | Repackages it into its own on-demand HLS, built on FFmpeg for remote sources |
 | Audio conversion | The app cannot take the audio | Converts the audio |
-| Video conversion | The app cannot take the video, or must have picture subtitles (PGS, VobSub, DVB) burned in | Converts the video, HDR to SDR included |
+| Video conversion | The app cannot take the video or needs picture subtitles (PGS, VobSub, DVB) or [ASS or SSA subtitles](subtitles.md#ass-styles-and-fonts) drawn on it | Converts the video, HDR to SDR included |
 
 A text copy of a PGS or VobSub track spares that conversion once it is ready, with **Turn picture subtitles into text** on. See [Subtitles](subtitles.md).
 

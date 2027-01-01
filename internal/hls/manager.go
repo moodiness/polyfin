@@ -247,9 +247,11 @@ type VideoEncoding struct {
 	// beside the source (see burnGraph). BurnSub is the address of the
 	// pair's .sub file when BurnFile, Polyfin's copy of its .idx file, is
 	// not beside it (see sentinelCopy), empty otherwise.
-	Burn     *int
-	BurnFile string
-	BurnSub  string
+	Burn      *int
+	BurnFile  string
+	BurnSub   string
+	Styled    *StyledSubtitle
+	assFilter string
 	// Colors are the source's, as its analysis states them, which video
 	// converted without tone mapping keeps (see tags).
 	Colors Colors
@@ -407,7 +409,7 @@ func (v *VideoEncoding) cpuCurve() string {
 
 // Burns reports whether subtitles are burned into the video.
 func (v *VideoEncoding) Burns() bool {
-	return v.Burn != nil || v.BurnFile != ""
+	return v.Burn != nil || v.BurnFile != "" || v.Styled != nil
 }
 
 // burnFileArgs is FFmpeg's second input, the subtitle file burned in,
@@ -456,6 +458,9 @@ func (v *VideoEncoding) burnGraph(video int, from time.Duration, skip string) st
 	converted := v.convert() + ",format=yuv420p"
 	if v.pipeline() == throughDevice {
 		converted = v.deviceToneMapping() + ",hwdownload,format=nv12"
+	}
+	if v.Styled != nil {
+		return "[0:" + strconv.Itoa(video) + "]" + skip + converted + "," + v.assFilter + "," + v.Hardware.output() + v.tags() + "[video]"
 	}
 	var subtitle string
 	switch {

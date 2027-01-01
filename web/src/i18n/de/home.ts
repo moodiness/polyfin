@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.189.0':
+          'Apps, die ins Bild eingebrannte Untertitel benötigen, können jetzt ASS- und SSA-Spuren anzeigen. Sind Xtream-Kopien aktiviert, kann Polyfin für einen Film mit IMDb-ID die passende Version über TMDB finden und den Film in der Suche nur einmal anzeigen.',
         '0.188.0':
           'Wenn ein Addon vorübergehend ausfällt, versucht Polyfin nach zehn Minuten erneut, die Folgen für „Als Nächstes“ und „Demnächst“ zu laden. Die Prüfung von Sendern mit mehreren Programmführern geht schneller.',
         '0.187.0':

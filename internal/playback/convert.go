@@ -16,7 +16,7 @@ import (
 func (s *Service) Capabilities() Capabilities {
 	settings := s.settings()
 	hw := s.segments.Hardware()
-	return Capabilities{Encoders: s.segments.Encoders(), ToneMapping: s.segments.HasFilters("zscale", "tonemap"), Hardware: hw,
+	return Capabilities{Encoders: s.segments.Encoders(), ASS: s.segments.HasFilters("ass"), ToneMapping: s.segments.HasFilters("zscale", "tonemap"), Hardware: hw,
 		ToneMappedHeight: cmp.Or(settings.ProcessorToneMappingHeight, s.segments.ToneMappedHeight()), HDR: s.segments.HDRPath(hw),
 		Tuning: TuningOf(settings)}
 }
@@ -42,6 +42,8 @@ func (s *Service) ConvertsOnProcessor() bool {
 type Capabilities struct {
 	// Encoders are the FFmpeg encoders present, such as libx264.
 	Encoders []string
+	// ASS indicates FFmpeg can render styled subtitles with libass.
+	ASS bool
 	// ToneMapping is set when FFmpeg has the filters converting HDR to SDR:
 	// zscale and tonemap.
 	ToneMapping bool

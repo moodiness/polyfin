@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.189.0':
+          'Aplicativos que precisam de legendas gravadas na imagem agora podem exibir faixas ASS e SSA. Com as cópias do Xtream ativadas, um filme salvo com o ID do IMDb pode encontrar sua versão pelo TMDB e aparecer uma só vez na busca.',
         '0.188.0':
           'Se um complemento ficar temporariamente indisponível, o Polyfin tenta carregar os episódios de “A seguir” e “Em breve” de novo após dez minutos. A verificação de canais com vários guias de TV ficou mais rápida.',
         '0.187.0':

@@ -479,6 +479,21 @@ func postersProvider(t *testing.T, count int) string {
 	return server.URL
 }
 
+// A timer can save the owners of the versions seen on an earlier page
+// during this request. Count everything except that deferred write, using
+// one snapshot so a save racing the count cannot change the result.
+func (c *statementCounter) badgePageStatements() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for sql, times := range c.sent {
+		if !strings.HasPrefix(sql, "INSERT INTO version_owners ") {
+			n += times
+		}
+	}
+	return n
+}
+
 // A listing with quality badges reads its page's versions and their
 // analyses at once: a page of a local folder's movies, two files each,
 // or of an IPTV source's, sends as many statements for 12 movies as for
@@ -579,7 +594,7 @@ func TestQualityBadgesReadAPageAtOnce(t *testing.T) {
 	restarted := s
 	restarted.url = server.URL
 	for library := range pages {
-		sent := map[int]int64{}
+		sent := map[int]int{}
 		for _, limit := range []int{4, movies} {
 			// The first listing after the restart stores what it lists; the
 			// second only reads.
@@ -588,7 +603,7 @@ func TestQualityBadgesReadAPageAtOnce(t *testing.T) {
 				counter.reset()
 				listed = page(restarted, library, limit)
 			}
-			sent[limit] = counter.statements.Load()
+			sent[limit] = counter.badgePageStatements()
 			for _, item := range listed {
 				if got := badgesIn(item.ImageTags["Primary"]); got != "mx_x_x_0_400lp" {
 					t.Errorf("%s %s: badges %q, want 4K", library, item.Name, got)

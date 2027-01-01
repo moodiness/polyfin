@@ -268,7 +268,10 @@ COPY third_party/jellyfin-web/LICENSE third_party/jellyfin-web/NOTICE /notices/u
 COPY third_party/hls.js/LICENSE third_party/hls.js/NOTICE /notices/usr/share/doc/hls.js/
 COPY third_party/lumaaglaass/LICENSE third_party/lumaaglaass/NOTICE /notices/usr/share/doc/lumaaglaass/
 COPY third_party/figtree/LICENSE third_party/figtree/NOTICE /notices/usr/share/doc/figtree/
-RUN mkdir -p /volume/data \
+# FFmpeg's libass needs a font directory and a writable cache even
+# with a read-only root filesystem and no home for the container user.
+RUN mkdir -p /volume/data /tools/etc/fonts \
+	&& printf '%s\n' '<fontconfig>' '<dir>/usr/share/fonts</dir>' '<cachedir>/tmp/fontconfig</cachedir>' '</fontconfig>' > /tools/etc/fonts/polyfin.conf \
 	&& find /tools /client /server /notices /volume -exec touch -h -d @0 {} + \
 	&& find /player /ocr -type d -exec touch -h -d @0 {} +
 
@@ -323,7 +326,7 @@ VOLUME /data
 # 2000E. In the volume, the cache survives restarts and updates; the
 # driver creates the folder at first use, and Polyfin never empties it.
 ENV POLYFIN_LISTEN=:8096 POLYFIN_DATA_DIR=/data NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,video,utility,graphics \
-	MESA_SHADER_CACHE_DISABLE=true CUDA_CACHE_PATH=/data/cuda-cache \
+	MESA_SHADER_CACHE_DISABLE=true CUDA_CACHE_PATH=/data/cuda-cache FONTCONFIG_FILE=/etc/fonts/polyfin.conf \
 	POLYFIN_TESSERACT=/usr/bin/tesseract TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata POLYFIN_TESSDATA_DIR=/data/tessdata \
 	PATH=/usr/lib/postgresql/18/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 EXPOSE 8096

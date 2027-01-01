@@ -96,11 +96,12 @@ func sentinelTime(duration time.Duration) time.Duration {
 // it, and removed with the encoding's folder. file and sub are what FFmpeg
 // reads once made: the copy, else what sentinelCopy returns instead.
 type burnCopy struct {
-	name string
-	mu   sync.Mutex
-	made bool
-	file string
-	sub  string
+	name   string
+	mu     sync.Mutex
+	made   bool
+	file   string
+	sub    string
+	filter string // ASS or SSA filter referring only to the private copy
 }
 
 // burnInput returns input reading the encoding's copy of the subtitle file
@@ -109,10 +110,13 @@ type burnCopy struct {
 // when it burns none. A job stopped while the copy is made leaves it to
 // the next.
 func (e *encoding) burnInput(ctx context.Context, input *Remux) *Remux {
-	if input.Encode == nil || input.Encode.BurnFile == "" {
+	if input.Encode == nil || (input.Encode.BurnFile == "" && input.Encode.Styled == nil) {
 		return input
 	}
 	original := input.Encode.BurnFile
+	if sub := input.Encode.Styled; sub != nil {
+		original = "ass:" + sub.Key
+	}
 	e.mu.Lock()
 	c := e.burns[original]
 	if c == nil {
@@ -125,6 +129,13 @@ func (e *encoding) burnInput(ctx context.Context, input *Remux) *Remux {
 	e.mu.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if sub := input.Encode.Styled; sub != nil {
+		if !c.made {
+			c.filter = e.m.styledCopy(ctx, sub, c.name)
+			c.made = c.filter != "" || ctx.Err() == nil
+		}
+		return styledInput(input, c.filter)
+	}
 	if !c.made {
 		file, sub, ok := e.m.sentinelCopy(ctx, input, c.name)
 		if !ok && ctx.Err() != nil {

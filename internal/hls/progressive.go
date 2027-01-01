@@ -98,6 +98,16 @@ func (m *Manager) Progressive(ctx context.Context, key Key, open Opener, start t
 			}
 		}()
 	}
+	if remux.Encode != nil && remux.Encode.Styled != nil {
+		dir, err := os.MkdirTemp(m.dir, "burn-")
+		if err != nil {
+			m.logger.Warn("Could not create an ASS or SSA subtitle folder. Playing without subtitles.")
+			remux = *styledInput(&remux, "")
+		} else {
+			defer os.RemoveAll(dir)
+			remux = *styledInput(&remux, m.styledCopy(ctx, remux.Encode.Styled, filepath.Join(dir, "burn")))
+		}
+	}
 	if remux.Encode != nil && remux.Encode.BurnFile != "" {
 		// The stream is one run: its copy of the subtitle file burned in
 		// is its own (see writeBurnCopy), removed once it ends.
@@ -237,6 +247,12 @@ func (r Remux) progressiveArgs(start time.Duration) []string {
 		args = append(args, "-bsf:a", "aac_adtstoasc")
 	}
 	args = append(args, r.threadArgs()...)
+	// With -copyts, copied audio may start at the preceding keyframe.
+	// Trim that preroll on output as well, once the subtitles have been
+	// rendered on the original timeline. A copied video needs its keyframe.
+	if r.Encode != nil && start > 0 {
+		args = append(args, "-ss", strconv.FormatFloat(start.Seconds(), 'f', 6, 64))
+	}
 	args = append(args, "-avoid_negative_ts", "make_zero")
 	if r.Format == TS {
 		return append(args, "-muxdelay", "0", "-muxpreload", "0", "-f", "mpegts", "pipe:1")

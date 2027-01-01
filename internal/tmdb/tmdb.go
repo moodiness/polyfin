@@ -242,6 +242,8 @@ func (c *Client) FindByTVDB(ctx context.Context, kind Kind, tvdb string) (string
 type Found struct {
 	Movie, TV int
 	Episode   FoundEpisode
+	// MultipleMovies marks a first movie that cannot uniquely identify a file.
+	MultipleMovies bool
 }
 
 // FoundEpisode is an episode TMDB's find gives: the TMDB identifier of its
@@ -305,6 +307,12 @@ func (c *Client) found(ctx context.Context, id, source string) (Found, error) {
 	var found Found
 	if len(answer.Movies) > 0 && answer.Movies[0].ID > 0 {
 		found.Movie = answer.Movies[0].ID
+		for _, other := range answer.Movies[1:] {
+			if other.ID > 0 && other.ID != found.Movie {
+				found.MultipleMovies = true
+				break
+			}
+		}
 	}
 	if len(answer.Series) > 0 && answer.Series[0].ID > 0 {
 		found.TV = answer.Series[0].ID

@@ -349,19 +349,16 @@ func (h *Handler) remuxFor(w http.ResponseWriter, r *http.Request, user accounts
 			}
 		}
 	}
-	// A subtitle burned in is a picture file, among the files counted
-	// first, read from its address, or an image track inside the file;
-	// never a picture subtitle's text copy, listed after the tracks, which
-	// goes out as text.
+	// Pick a track from this version, never a path from the request.
 	if index, err := strconv.Atoi(query(r, "subtitleStreamIndex")); err == nil && index >= 0 && remux.ConvertVideo != nil &&
 		strings.EqualFold(query(r, "subtitleMethod"), "Encode") {
 		switch {
-		case index < len(files):
-			if pictureFile(files[index]) {
-				remux.BurnFile = files[index].URL
-			}
+		case index < len(files) && pictureFile(files[index]):
+			remux.BurnFile = files[index].URL
 		case playback.BurnableSubtitle(analysis, index-len(files)):
 			remux.Burn = new(index - len(files))
+		case !live && h.Playback.Capabilities().ASS:
+			remux.Styled = h.styledTrack(r.Context(), item.ID, version, analysis, listed, index)
 		}
 	}
 	convertAudio := func() {

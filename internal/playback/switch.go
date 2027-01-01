@@ -382,6 +382,7 @@ func (c *carry) target(sw versionSwitch) (hls.Remux, error) {
 		if played.Fast != nil {
 			fast := *played.Fast
 			fast.ToneMap, fast.ToneMapOnCPU, fast.Deinterlace, fast.DoubleRate = encode.ToneMap, encode.ToneMapOnCPU, encode.Deinterlace, false
+			fast.Styled = nil
 			fast.Burn, fast.DecodeOnCPU, fast.FrameRate = nil, encode.DecodeOnCPU, encode.FrameRate
 			r.Fast, r.FastTag = &fast, played.FastTag
 		}
@@ -413,7 +414,7 @@ func (c *carry) video(first, video media.Stream, analysis media.Analysis, conver
 	if converted != nil {
 		e := *converted
 		e.ToneMap, e.ToneMapOnCPU, e.Deinterlace, e.DoubleRate = conversion.ToneMap, conversion.ToneMapOnCPU, conversion.Deinterlace, false
-		e.Burn = nil
+		e.Burn, e.Styled = nil, nil
 		e.DecodeOnCPU = !t.DecodesOnGPU(video.Codec, video.BitDepth)
 		return &e, nil
 	}
@@ -424,6 +425,7 @@ func (c *carry) video(first, video media.Stream, analysis media.Analysis, conver
 		conversion.Profile = strings.TrimPrefix(profile, "constrained ")
 	}
 	alone := c.remux
+	alone.Styled = nil
 	alone.ConvertVideo, alone.Variant, alone.Burn, alone.BurnFile, alone.ConvertAudio = conversion, 0, nil, "", nil
 	var r hls.Remux
 	alone.convert(&r, video, t)

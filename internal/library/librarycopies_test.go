@@ -17,6 +17,7 @@ import (
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/iptv"
 	"github.com/moodiness/polyfin/internal/stremio"
+	"github.com/moodiness/polyfin/internal/tmdb"
 )
 
 // copiesXtream is an Xtream account (user / secret) of movies and one
@@ -27,7 +28,7 @@ type copiesXtream struct {
 	asked map[string]int
 }
 
-func newCopiesXtream(t *testing.T) *copiesXtream {
+func newCopiesXtream(t *testing.T, movies ...map[string]any) *copiesXtream {
 	t.Helper()
 	p := &copiesXtream{asked: map[string]int{}}
 	movie := func(id int, name, category, tmdb, extension string) map[string]any {
@@ -50,6 +51,10 @@ func newCopiesXtream(t *testing.T) *copiesXtream {
 		case "get_series_categories":
 			answer = []any{map[string]any{"category_id": "3", "category_name": "Shows"}}
 		case "get_vod_streams":
+			if len(movies) > 0 {
+				answer = movies
+				break
+			}
 			answer = []any{
 				movie(51, "EN - Mesa (2021) 4K", "1", "434343", "mkv"),
 				// Of the same name and year, without an id: its details
@@ -229,5 +234,144 @@ func TestSpecialsAreAskedNoCopies(t *testing.T) {
 	want := iptv.CopyID(iptv.Wanted{Type: "series", IMDb: "tt5100", Name: "Brindle Coast", Year: 2019, Season: 1, Episode: 1, Aired: "2019-03-01"})
 	if request == nil || request.id != want {
 		t.Errorf("a regular episode is asked %+v, want %q", request, want)
+	}
+}
+
+// A catalog no longer returns a movie it listed by IMDb. The only
+// playable result is an Xtream file listed by TMDB, even in its details.
+func TestKeptMovieFindsItsXtreamVersion(t *testing.T) {
+	t.Parallel()
+	for _, first := range []string{"search", "play", "edited", "ambiguous", "offline", "conflict", "two files", "other year", "known"} {
+		t.Run(first, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			e := newEnv(t)
+			mesa := stremio.Meta{ID: "tt0005000", Type: "movie", Name: "Mesa", ReleaseInfo: "2021"}
+			finder := searchAddon("finder", "Finder", true)
+			finder.catalogs["movie/finder_search"] = []stremio.Meta{mesa}
+			finder.metas = map[string]stremio.Meta{"movie/" + mesa.ID: mesa}
+			e.install(addons.Shared(), finder)
+			search := func(term string) []Item {
+				t.Helper()
+				found, err := e.service.Search(ctx, e.member, term, []Kind{KindMovie}, 100)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return found
+			}
+			found := search("Mes")
+			if len(found) != 1 {
+				t.Fatalf("first search: %v", names(found))
+			}
+			kept := found[0].ID
+			finder.mu.Lock()
+			delete(finder.catalogs, "movie/finder_search")
+			finder.mu.Unlock()
+			channels := iptv.New(e.service.db, e.addons, stremio.NewClient("test"), slog.New(slog.DiscardHandler), e.users.Settings)
+			e.service.UseIPTV(channels)
+			name := "Mesa (2021)"
+			if first == "other year" {
+				name = "Mesa (1990)"
+			}
+			movies := []map[string]any{{"stream_id": 51, "name": name, "category_id": "1", "tmdb": "434343", "container_extension": "mkv"}}
+			if first == "two files" {
+				movies = append(movies, map[string]any{"stream_id": 52, "name": "FR - Mesa (2021) FHD", "category_id": "2", "tmdb": "434343", "container_extension": "mp4"})
+			}
+			provider := newCopiesXtream(t, movies...)
+			on, off := true, false
+			source, err := channels.Add(ctx, addons.Shared(), iptv.NewSource{Name: "Box", Account: iptv.Account{Kind: addons.KindXtream,
+				Server: provider.url, Username: "user", Password: "secret"}, Options: &iptv.OptionsPatch{LiveTv: &off, Movies: &on, Series: &off,
+				LibraryVersions: &on}, UsedBy: addons.UsedBy{Listed: true, Users: []accounts.ID{e.member.ID}}}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			playable := func(user accounts.User) bool {
+				t.Helper()
+				versions, err := e.service.Versions(ctx, user, kept)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return len(versions) == 1 && versions[0].URL == provider.url+"/movie/user/secret/51.mkv"
+			}
+			if items := search("Mesa"); len(items) != len(movies)+1 {
+				t.Fatalf("without a mapping: %v", names(items))
+			}
+			if playable(e.member) {
+				t.Fatal("the name and year alone matched")
+			}
+			fake := newFakeCreditsTMDB(t)
+			if first == "known" {
+				// A previously confirmed pair needs no key or online lookup.
+				if err := e.service.keepIMDb(ctx, tmdbTitle{tmdb.Movie, 434343}, mesa.ID, true); err != nil {
+					t.Fatal(err)
+				}
+			} else if first == "edited" || first == "two files" || first == "other year" {
+				editIDs(t, e.service, KindMovie, mesa, new("434343"), nil)
+			} else {
+				fake.movie(mesa.ID, 434343, nil, nil)
+				if first == "offline" {
+					fake.failing["/find/"+mesa.ID] = true
+				}
+				if first == "conflict" {
+					if err := e.service.keepIMDb(ctx, tmdbTitle{tmdb.Movie, 434343}, "tt7654321", true); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if first == "ambiguous" {
+					fake.finds[mesa.ID]["movie_results"] = []any{map[string]int{"id": 434343}, map[string]int{"id": 123}}
+				}
+				client := tmdb.New(fake.URL+"/3", fake.URL+"/img/", "test", e.users.Settings)
+				e.service.UseTMDB(client)
+				queue := tmdb.NewQueue(client, tmdb.QueueOptions{Interval: time.Millisecond, PassCheck: time.Hour})
+				t.Cleanup(queue.Close)
+				e.service.UseTitleCredits(queue)
+				e.setting(func(s *accounts.Settings) { s.TMDBKey = "test" })
+				if first == "play" {
+					// A loaded builder may finish the lookup after the
+					// first request's deadline.
+					_ = playable(e.member)
+				} else {
+					_ = search("Mesa")
+				}
+				if err := queue.Settled(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if first == "play" && !playable(e.member) {
+					t.Error("opening the original movie found no file")
+				}
+				if n := len(fake.requests("/3/find/" + mesa.ID)); n != 1 {
+					t.Errorf("got %d IMDb lookups", n)
+				}
+			}
+			items := search("Mesa")
+			if first == "two files" || first == "other year" {
+				if len(items) != len(movies)+1 {
+					t.Errorf("a distinct entry disappeared: %v", names(items))
+				}
+				return
+			}
+			if first == "offline" || first == "ambiguous" || first == "conflict" {
+				if len(items) != 2 || playable(e.member) {
+					t.Fatal("an ambiguous result joined the movies")
+				}
+				return
+			}
+			if len(items) != 1 || items[0].ID != kept || !playable(e.member) {
+				t.Errorf("want the original item and its file, got %v, playable %t", names(items), playable(e.member))
+			}
+			raw, _, err := e.service.searchFor(ctx, e.member, "Mesa", []Kind{KindMovie}, 100, searchOptions{copies: true})
+			if err != nil || len(raw) != 2 {
+				t.Errorf("availability lost a source: %v, %v", names(raw), err)
+			}
+			if playable(e.admin) {
+				t.Fatal("another user gained the file")
+			}
+			if err := channels.Update(ctx, addons.Shared(), source.ID, iptv.Changes{Options: &iptv.OptionsPatch{LibraryVersions: &off}}, false); err != nil {
+				t.Fatal(err)
+			}
+			if len(search("Mesa")) != 2 || playable(e.member) {
+				t.Error("disabling copies did not restore separate results")
+			}
+		})
 	}
 }
