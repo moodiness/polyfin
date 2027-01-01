@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.190.0':
+          'Der Altersfilter für Folgen benötigt weniger Datenbankabfragen. Die TV-Diagnose vergleicht die Versionen auf der Detailseite mit denen zur Wiedergabe. Die Senderzuordnung kann fortgesetzt werden, wenn ein anderer Programmführer ausfällt.',
         '0.189.0':
           'Apps, die ins Bild eingebrannte Untertitel benötigen, können jetzt ASS- und SSA-Spuren anzeigen. Sind Xtream-Kopien aktiviert, kann Polyfin für einen Film mit IMDb-ID die passende Version über TMDB finden und den Film in der Suche nur einmal anzeigen.',
         '0.188.0':

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/moodiness/polyfin/internal/accounts"
+	"github.com/moodiness/polyfin/internal/cache"
 	"github.com/moodiness/polyfin/internal/library"
 	"github.com/moodiness/polyfin/internal/preferences"
 )
@@ -838,7 +839,7 @@ func TestMoonfinStopKeepsTheWholeVersionMenu(t *testing.T) {
 		t.Fatalf("only the two detail responses count: %+v, %v", explained.Menus, err)
 	}
 	after, initial := explained.Menus[0], explained.Menus[1]
-	if after.App != "Moonfin" || after.Versions != 64 || after.WithTracks != 1 || after.Pending ||
+	if initial.Playback != nil || after.Playback != nil || after.App != "Moonfin" || after.Versions != 64 || after.WithTracks != 1 || after.Pending ||
 		initial.Versions != 64 || initial.WithTracks != 0 || initial.Pending || after.At.Before(initial.At) {
 		t.Fatalf("menu history after stop: %+v", explained.Menus)
 	}
@@ -910,4 +911,80 @@ func TestMoonfinPartialRefreshSharesOneDeadline(t *testing.T) {
 		t.Fatal("the second visit asked for more streams or left a wait behind")
 	}
 	missing.replies <- 0
+}
+
+func TestTVPlaybackCountsStayWithTheOpeningThatAsked(t *testing.T) {
+	t.Parallel()
+	addon := newScriptedAddon(t, "Batch")
+	h := coldOn(t, 0, 4*time.Second, addon.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin for Android TV", 1)
+	addon.replies <- 58
+	before := <-h.askDetails(t.Context(), auth)
+	if before.err != nil || len(before.sources) != 58 {
+		t.Fatalf("initial page: %d versions, %v", len(before.sources), before.err)
+	}
+	movie, _ := accounts.ParseID(h.movie)
+	read := func() VersionMenu {
+		t.Helper()
+		x, err := h.handler.ExplainVersions(t.Context(), h.user, movie)
+		if err != nil || len(x.Menus) != 1 {
+			t.Fatalf("expected one detail response, got %+v, %v", x.Menus, err)
+		}
+		return x.Menus[0]
+	}
+	initial := read()
+	p := playbackSetup{testServer: h.testServer}
+	for _, source := range before.sources[:24] {
+		id, err := accounts.ParseID(source.ETag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.analyzed(t, library.Version{ID: id}, "remote-h264-aac-mkv")
+	}
+	status, data := h.call(http.MethodPost, "/Items/"+h.movie+"/PlaybackInfo", auth, map[string]any{"UserId": h.user.ID.String(), "DeviceProfile": p.profile(t, "android-tv-exoplayer")})
+	var info playbackInfoResponse
+	if status != http.StatusOK || json.Unmarshal(data, &info) != nil || len(info.MediaSources) != 58 {
+		t.Fatalf("unnamed playback: HTTP %d, %d sources", status, len(info.MediaSources))
+	}
+	var tracks int
+	for _, s := range info.MediaSources {
+		if len(s.MediaStreams) > 0 {
+			tracks++
+		}
+	}
+	menu := read()
+	if initial.Playback != nil || menu.Playback == nil || menu.Playback.Versions != 58 || tracks != 24 || menu.Playback.WithTracks != tracks || menu.WithTracks != 0 || menu.Versions != 58 {
+		t.Fatalf("details %+v, playback %+v, actual tracks %d", menu, menu.Playback, tracks)
+	}
+}
+
+func TestTVPlaybackCountsIgnoreOtherDevicesAndUnrelatedPlays(t *testing.T) {
+	t.Parallel()
+	h := &Handler{menus: cache.New[versionPageKey, menuHistory](8, menuLife)}
+	user := accounts.User{ID: accounts.ID{1}}
+	item := library.Item{ID: accounts.ID{2}, Kind: library.KindEpisode}
+	key := versionPageKey{user.ID, item.ID}
+	now := time.Now()
+	device := accounts.ID{3}
+	const app = "Jellyfin for Android TV"
+	history := menuHistory{}.add(VersionMenu{App: app, device: device, At: now, Versions: 58}, library.VersionsReady)
+	h.menus.Put(key, history)
+	send := func(client string, id accounts.ID, viewer accounts.User, age time.Duration, n int) {
+		c := caller{Client: client, User: viewer, Device: accounts.Device{ID: id}}
+		h.recordTVPlayback(context.WithValue(t.Context(), callerKey{}, c), user, item, make([]MediaSourceInfo, n), now.Add(age))
+	}
+	send(app, accounts.ID{4}, user, 0, 1)
+	send("Moonfin", device, user, 0, 2)
+	send(app, device, accounts.User{ID: accounts.ID{5}}, 0, 3)
+	send(app, device, user, 3*time.Minute, 4)
+	send(app, device, user, -time.Second, 5)
+	if m, _ := h.menus.Get(key); m.recent[0].Playback != nil {
+		t.Fatalf("unrelated response: %+v", m.recent[0].Playback)
+	}
+	send(app, device, user, time.Second, 24)
+	send(app, device, user, 2*time.Second, 1)
+	m, _ := h.menus.Get(key)
+	if history.recent[0].Playback != nil || m.recent[0].Playback == nil || m.recent[0].Playback.Versions != 24 || m.expected(app, now) != 58 {
+		t.Fatalf("first response: %+v, expected %d", m.recent[0].Playback, m.expected(app, now))
+	}
 }

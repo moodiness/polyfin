@@ -3924,23 +3924,32 @@ func (s *Service) searchFor(ctx context.Context, user accounts.User, term string
 // name: those of the user's addons, not already found nor hidden by the
 // user, until there are limit items.
 func (s *Service) renamed(ctx context.Context, v view, term string, kinds []Kind, found []Item, limit int) []Item {
+	left := limit - len(found)
+	if left <= 0 {
+		return nil
+	}
+	ids := slices.DeleteFunc(s.renamedMatches(term), func(id accounts.ID) bool {
+		return v.hidden[id] || slices.ContainsFunc(found, func(item Item) bool { return item.ID == id })
+	})
+	// Checking the addon and describing each match both need its row.
+	// Keep the read local to this search and bounded even for common names.
 	var result []Item
-	for _, id := range s.renamedMatches(term) {
-		if len(found)+len(result) >= limit {
-			break
-		}
-		if v.hidden[id] || slices.ContainsFunc(found, func(item Item) bool { return item.ID == id }) {
-			continue
-		}
-		r, err := s.load(ctx, id)
-		if err != nil || !slices.Contains(kinds, r.Kind) || r.Addon == nil {
-			continue
-		}
-		if _, ok := v.addon(*r.Addon); !ok {
-			continue
-		}
-		if item, err := s.item(ctx, v, id); err == nil {
-			result = append(result, item)
+	for batch := range slices.Chunk(ids, min(searchLimit, left)) {
+		ahead := s.WithRecords(ctx, batch...)
+		for _, id := range batch {
+			r, err := s.load(ahead, id)
+			if err != nil || !slices.Contains(kinds, r.Kind) || r.Addon == nil {
+				continue
+			}
+			if _, ok := v.addon(*r.Addon); !ok {
+				continue
+			}
+			if item, err := s.item(ahead, v, id); err == nil {
+				result = append(result, item)
+				if len(result) == left {
+					return result
+				}
+			}
 		}
 	}
 	return result

@@ -255,38 +255,32 @@ func (s *Service) OfficialRatings(ctx context.Context, user accounts.User, ids [
 	// A server-wide menu can cover many libraries. Keep the records of
 	// only one batch in memory, and order the combined ratings once.
 	seen := map[string]bool{}
+	add := func(official string) {
+		official = strings.TrimSpace(official)
+		if official != "" && !seen[official] {
+			seen[official] = true
+			result = append(result, official)
+		}
+	}
 	for batch := range slices.Chunk(ids, 2000) {
 		records, err := s.filterRecords(ctx, list, batch)
 		if err != nil {
 			return nil, err
 		}
-		titles := make([]record, len(records))
-		for i, r := range records {
-			titles[i] = r
-			var holder accounts.ID
-			switch {
-			case r.Kind == KindSeason || r.Kind == KindEpisode:
-				holder = r.seriesItemID()
-			case r.folderVideo():
-				holder = r.folderItemID()
+		// Season and episode menu entries come only from edits. Their
+		// records already give both IDs needed to read the overrides.
+		records = slices.DeleteFunc(records, func(r record) bool {
+			if r.Kind == KindSeason || r.Kind == KindEpisode {
+				add(s.officialRating(r, ""))
+				return true
 			}
-			if holder != (accounts.ID{}) {
-				if title, err := s.load(ctx, holder); err == nil {
-					titles[i] = title
-				}
-			}
-		}
-		s.storedTraits(ctx, titles)
+			_, ok := unratedKind(r.Kind)
+			return !ok
+		})
+		titles := s.ratingTitles(ctx, records, func(k Kind) bool { return k == KindVideo })
 		for i, r := range titles {
-			if _, ok := unratedKind(r.Kind); !ok {
-				continue
-			}
 			t, _ := s.knownTraits(ctx, v, r)
-			official := strings.TrimSpace(s.officialRating(records[i], t.rating))
-			if official != "" && !seen[official] {
-				seen[official] = true
-				result = append(result, official)
-			}
+			add(s.officialRating(records[i], t.rating))
 		}
 	}
 	slices.SortFunc(result, func(a, b string) int {

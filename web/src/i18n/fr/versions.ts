@@ -74,7 +74,8 @@ const versions: typeof en = {
     sources: 'Flux par source',
     menus: 'Dernières réponses aux applications TV',
     menusHelp:
-      'Les cinq dernières fiches de ce compte, de la plus récente à la plus ancienne. Le temps indiqué correspond à la préparation de la liste des versions. L’application peut ensuite filtrer cette liste.',
+      'Les cinq dernières fiches de ce compte, de la plus récente à la plus ancienne. Le temps indiqué correspond à la préparation des versions. Si la même TV demande la liste pour la lecture dans les deux minutes, vous pouvez comparer les deux réponses. L’application peut filtrer ces listes.',
+    menuPlayback: 'Réponse de lecture',
     menuPending: 'Sources en attente',
     menuIncomplete: 'Échec de la requête à une source',
     menuCounts: (total: number, tracks: number) =>

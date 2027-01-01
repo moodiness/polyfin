@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.190.0':
+          'Il filtro per età degli episodi richiede meno query. La diagnostica TV confronta le versioni inviate nella scheda e alla riproduzione. I canali possono essere abbinati anche se un’altra guida non è disponibile.',
         '0.189.0':
           'Le app che richiedono i sottotitoli impressi nel video ora possono mostrare le tracce ASS e SSA. Con le copie Xtream attive, un film salvato con il suo ID IMDb può ritrovare la versione tramite TMDB e apparire una sola volta nella ricerca.',
         '0.188.0':

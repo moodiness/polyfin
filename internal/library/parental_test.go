@@ -389,3 +389,72 @@ func TestOldRatingsAreAskedAgain(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+func TestEpisodeRatingFiltersReadParentsInOneBatch(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	e := newEnv(t)
+	e.install(addons.Shared(), ratedAddon())
+	var episodes []Item
+	for _, show := range e.children(e.member, "Shows", 0, 10).Items {
+		items, err := e.service.Episodes(ctx, e.member, show.ID, nil)
+		if err != nil || len(items) != 1 {
+			t.Fatalf("episodes: %d, %v", len(items), err)
+		}
+		episodes = append(episodes, items[0])
+	}
+	if len(episodes) != 2 {
+		t.Fatalf("got %d episodes", len(episodes))
+	}
+	e, log := e.restartedLogging()
+	e.service.SetRatingWaitEnd(everyLookup)
+	query := WithRatingFilter(ctx, RatingFilter{MaxOfficialRating: "PG-13"})
+	page := []Item{episodes[1], episodes[0], episodes[1], episodes[0]}
+	items, err := e.service.RatingFiltered(query, e.member, page)
+	cartoon := itemID(titleKey(KindSeries, "tt7"))
+	if err != nil || len(items) != 2 || items[0].SeriesID != cartoon || items[1].ID != items[0].ID {
+		t.Fatalf("filtered episodes: %v, %v", names(items), err)
+	}
+	if n := log.sending("SELECT id, key, data FROM items WHERE id = ANY"); n != 2 {
+		t.Errorf("want one read for episodes and one for series, got %d", n)
+	}
+	const single = "SELECT key, data FROM items WHERE id = $1"
+	if n := log.sending(single); n != 0 {
+		t.Errorf("filter made %d individual reads", n)
+	}
+	if err := e.service.SaveOverrides(ctx, episodes[0], Overrides{OfficialRating: new("PG")}); err != nil {
+		t.Fatal(err)
+	}
+	before := log.sending(single)
+	ids := []accounts.ID{episodes[0].ID, episodes[1].ID}
+	ratings, err := e.service.OfficialRatings(ctx, e.member, ids, nil)
+	if err != nil || !slices.Equal(ratings, []string{"PG"}) {
+		t.Fatalf("episode ratings: %v %v", ratings, err)
+	}
+	if n := log.sending(single) - before; n != 0 {
+		t.Errorf("menu made %d individual reads", n)
+	}
+}
+
+func TestAnUnratedSeriesUsesOneLookupForTheWholePage(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	e := newEnv(t)
+	e.install(addons.Shared(), ratedAddon())
+	e.children(e.member, "Shows", 0, 10)
+	child := e.restrict("child", accounts.ParentalControl{MaxRating: new(13), BlockUnrated: []string{"Series"}})
+	e.service.SetRatingWaitEnd(everyLookup)
+	v, err := e.service.view(ctx, child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := make([]record, maxRatingLookups+2)
+	for i := range page {
+		page[i] = record{ID: accounts.ID{byte(i + 1)}, Kind: KindEpisode, SeriesID: "tt7"}
+	}
+	page[0].SeriesID = "tt8"
+	got, held := e.service.visible(ctx, v, page)
+	if held || len(got) != len(page)-1 || got[0].ID != page[1].ID || got[len(got)-1].ID != page[len(page)-1].ID || v.lookups.Load() != 2 {
+		t.Fatalf("got %d episodes, waiting %v, made %d rating lookups for two series", len(got), held, v.lookups.Load())
+	}
+}

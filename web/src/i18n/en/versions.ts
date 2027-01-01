@@ -72,7 +72,8 @@ const versions = {
     sources: 'Streams by source',
     menus: 'Recent TV app responses',
     menusHelp:
-      'Polyfin shows the last five detail responses for this account, newest first. Times cover preparing the version list. The app may filter it further.',
+      'The five latest title pages for this account, newest first. Times cover preparing the version list. When the same TV requests a list for playback within two minutes, you can compare both replies. The app may filter them.',
+    menuPlayback: 'Playback response',
     menuPending: 'Waiting for more sources',
     menuIncomplete: 'Source lookup failed',
     menuCounts: (total: number, tracks: number) =>

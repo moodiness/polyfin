@@ -333,3 +333,43 @@ func TestCatalogGroupsKeepTheSameOrderAcrossPageSizes(t *testing.T) {
 		}
 	}
 }
+
+func TestRenamedSearchReadsOnePageAndKeepsViewerRestrictions(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	e := newEnv(t)
+	e.install(addons.Shared(), ratedAddon())
+	e, log := e.restartedLogging()
+	items := e.children(e.member, "Top", 0, 10).Items
+	if len(items) < 4 {
+		t.Fatalf("got %d titles", len(items))
+	}
+	for _, item := range items {
+		if err := e.service.SaveOverrides(ctx, item, Overrides{Name: new("Edition " + item.Name)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v, err := e.service.view(ctx, e.member)
+	if err != nil {
+		t.Fatal(err)
+	}
+	matches := e.service.renamedMatches("Edition")
+	v.hidden = HiddenTitles{matches[0]: true}
+	found := []Item{{ID: matches[1]}}
+	const single = "SELECT key, data FROM items WHERE id = $1"
+	const batch = "SELECT id, key, data FROM items WHERE id = ANY"
+	before, batches := log.sending(single), log.sending(batch)
+	got := e.service.renamed(ctx, v, "Edition", []Kind{KindMovie}, found, 3)
+	if len(got) != 2 || got[0].ID != matches[2] || got[1].ID != matches[3] {
+		t.Fatalf("renamed results %v", names(got))
+	}
+	if n, m := log.sending(single)-before, log.sending(batch)-batches; n != 0 || m != 1 {
+		t.Errorf("%d individual reads, %d batches", n, m)
+	}
+	if got := e.service.renamed(ctx, v, "Edition", []Kind{KindSeries}, nil, 10); len(got) != 0 {
+		t.Errorf("wrong kind: %v", names(got))
+	}
+	if got := e.service.renamed(ctx, v, "Edition", []Kind{KindMovie}, found, len(found)); len(got) != 0 {
+		t.Errorf("full page: %v", names(got))
+	}
+}
