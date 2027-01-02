@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.194.0':
+          'Aggiornare lo stesso catalogo su più dispositivi insieme è più veloce. Android TV riceve la lista delle versioni alla prima apertura della scheda. Se il lettore passa dall’ID dell’episodio a quello del file, i sottotitoli restano attivi per i prossimi episodi.',
         '0.193.0':
           'Gli episodi visti o in pausa si caricano più velocemente quando apri una serie o una stagione. Se chiedi solo i film in «Continua a guardare», gli episodi già identificati vengono saltati. I server a 32 bit ora gestiscono pagine molto grandi.',
         '0.192.0':

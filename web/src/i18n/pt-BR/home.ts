@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.194.0':
+          'Atualizar o mesmo catálogo em vários dispositivos ao mesmo tempo ficou mais rápido. A Android TV recebe a lista de versões na primeira abertura da ficha. Se o player trocar o ID do episódio pelo do arquivo, as legendas continuam ativas nos próximos episódios.',
         '0.193.0':
           'Os episódios vistos e pausados carregam mais rápido ao abrir uma série ou temporada. Ao pedir apenas filmes em “Continuar assistindo”, os episódios já identificados são ignorados. Servidores de 32 bits agora aceitam páginas muito grandes.',
         '0.192.0':

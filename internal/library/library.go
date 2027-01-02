@@ -2198,29 +2198,35 @@ var errUnsupported = errors.New("unsupported title type")
 // parent, rated as country rates it, with the record that finds it again
 // through that catalog.
 func (s *Service) titleItem(entry installed, catalog stremio.Catalog, meta stremio.Meta, parent accounts.ID, country string) (Item, record, error) {
-	metaType := meta.Type
-	if metaType == "" {
-		metaType = catalog.Type
+	r, err := s.titleRecord(entry, catalog, meta)
+	if err != nil {
+		return Item{}, record{}, err
 	}
-	kind, ok := catalogTitleKind(entry, catalog, metaType)
+	r.Parent = &parent
+	item := Item{ID: r.ID, Kind: r.Kind, ParentID: parent, Available: true}
+	s.fromMeta(&item, *r.Meta, country)
+	return item, r, nil
+}
+
+// titleRecord keeps a catalog's preview without building the item for
+// display. A listing supplies the folder, a new arrival keeps any it has.
+func (s *Service) titleRecord(entry installed, catalog stremio.Catalog, meta stremio.Meta) (record, error) {
+	meta.Type = cmp.Or(meta.Type, catalog.Type)
+	kind, ok := catalogTitleKind(entry, catalog, meta.Type)
 	if !ok || meta.ID == "" {
-		return Item{}, record{}, errUnsupported
+		return record{}, errUnsupported
 	}
-	meta.Type = metaType
 	key := titleKey(kind, meta.ID)
 	// Until its description tells (see shapeOthers), a title of the other
 	// or channel type is a folder: one without videos lists itself. Shown
 	// as movies and shows, it is a series (see showastitles.go).
-	if otherType(metaType) && kind != KindSeries {
+	if otherType(meta.Type) && kind != KindSeries {
 		kind = KindFolder
 	}
-	item := Item{ID: itemID(key), Kind: kind, ParentID: parent, Available: true}
-	s.correctMeta(&meta, metaType)
-	s.fromMeta(&item, meta, country)
-	preview := meta
+	s.correctMeta(&meta, meta.Type)
 	addon := entry.addon.ID
-	return item, record{ID: item.ID, Key: key, Kind: kind, Addon: &addon, CatalogType: catalog.Type, CatalogID: catalog.ID,
-		Parent: &parent, Meta: &preview, Added: meta.Added, Confined: entry.confined}, nil
+	return record{ID: itemID(key), Key: key, Kind: kind, Addon: &addon, CatalogType: catalog.Type, CatalogID: catalog.ID,
+		Meta: &meta, Added: meta.Added, Confined: entry.confined}, nil
 }
 
 // collectionChildren lists an addon's collection: the titles of the

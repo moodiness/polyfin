@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.194.0':
+          'Le même catalogue se recharge plus vite sur plusieurs appareils à la fois. Android TV reçoit la liste des versions dès l’ouverture. Si le lecteur passe de l’identifiant de l’épisode à celui du fichier, les sous-titres restent activés pour la suite de la série.',
         '0.193.0':
           'Les épisodes vus ou en pause s’affichent plus vite à l’ouverture d’une série ou d’une saison. Quand une appli demande seulement les films dans «\u202fContinuer de regarder\u202f», Polyfin écarte les épisodes déjà identifiés. Les serveurs 32 bits gèrent les très grandes pages.',
         '0.192.0':

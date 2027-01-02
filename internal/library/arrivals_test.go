@@ -151,6 +151,103 @@ func TestPagesReadOutOfOrderBringNoArrivals(t *testing.T) {
 	}
 }
 
+// Once the missing page has been read, the same titles beyond it can
+// extend the reach. Count all positions, even duplicates, but only note
+// a title once and keep its first description.
+func TestKnownPageBeyondAGapExtendsTheReachOnceItCloses(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := t.Context()
+	addon := pagedAddon(6, 2)
+	e.install(addons.Shared(), addon)
+	src := source{addon: installed{addon: e.addon(t), shared: true}, catalog: addon.manifest.Catalogs[0]}
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	note := func(skip int, page []stremio.Meta) {
+		t.Helper()
+		if err := e.service.recordArrivals(ctx, src, skip, page, at); err != nil {
+			t.Fatal(err)
+		}
+		at = at.Add(time.Minute)
+	}
+	movies := addon.catalogs["movie/top"]
+	note(4, movies[4:])
+	note(0, []stremio.Meta{movies[0], {ID: movies[0].ID, Name: "Duplicate"}})
+	note(2, movies[2:4])
+	note(4, movies[4:])
+	r, err := e.service.load(ctx, movieID(movies[0].ID))
+	if err != nil || r.Meta == nil || r.Meta.Name != movies[0].Name {
+		t.Fatalf("first description: %v, %v", r.Meta, err)
+	}
+	// A title just added to the last page is new, even within the day.
+	note(4, movies[1:3])
+	note(4, movies[1:3])
+	page, err := e.service.Arrivals(ctx, e.member, 0, 20, false)
+	if err != nil || !slices.Equal(names(page.Items), []string{movies[1].Name}) {
+		t.Fatalf("new titles: %v, %v", names(page.Items), err)
+	}
+}
+
+// Of simultaneous first reads with different contents, only the one
+// that notes the catalog first sees no earlier page.
+func TestConcurrentFirstReadsNoteOneInitialPage(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	addon := pagedAddon(8, 1)
+	e.install(addons.Shared(), addon)
+	src := source{addon: installed{addon: e.addon(t), shared: true}, catalog: addon.manifest.Catalogs[0]}
+	movies := addon.catalogs["movie/top"]
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	start := make(chan struct{})
+	done := make(chan error, len(movies))
+	for i := range movies {
+		go func() {
+			<-start
+			done <- e.service.recordArrivals(ctx, src, 0, movies[i:i+1], time.Now())
+		}()
+	}
+	close(start)
+	for range movies {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	var total, initial int
+	err := e.service.db.QueryRow(ctx, "SELECT count(*), count(*) FILTER (WHERE NOT arrived) FROM catalog_arrivals").Scan(&total, &initial)
+	if err != nil || total != len(movies) || initial != 1 {
+		t.Fatalf("%d noted, %d on the first page: %v", total, initial, err)
+	}
+}
+
+// Reading a page already noted today has nothing to write. A refresh of
+// another page holding the catalog row must not hold up that read.
+func TestKnownPageDoesNotWaitForAnotherCatalogPage(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := t.Context()
+	addon := pagedAddon(4, 2)
+	e.install(addons.Shared(), addon)
+	src := source{addon: installed{addon: e.addon(t), shared: true}, catalog: addon.manifest.Catalogs[0]}
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	page := addon.catalogs["movie/top"][:2]
+	if err := e.service.recordArrivals(ctx, src, 0, page, at); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := e.service.db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := tx.Exec(ctx, "SELECT FROM catalog_reach FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	read, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := e.service.recordArrivals(read, src, 0, page, at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Forgetting the titles no read saw for long, as Warm does, while a page
 // that holds them again is noted, takes the rows in the same order: both
 // end, and the titles seen again are kept.
@@ -207,7 +304,7 @@ func TestForgettingArrivalsWhileNotingThem(t *testing.T) {
 		_, err := e.service.Children(refreshed, e.member, top.ID, 0, 2, "")
 		noted <- err
 	}()
-	eventually(t, "the page's titles to wait", waiting("INSERT INTO catalog_arrivals"))
+	eventually(t, "the page's titles to wait", waiting("WITH page AS ("))
 	forgotten := make(chan error, 1)
 	go func() { forgotten <- e.service.forgetArrivals(ctx) }()
 	eventually(t, "forgetting to wait", waiting("DELETE FROM catalog_arrivals"))

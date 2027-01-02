@@ -23,11 +23,11 @@ func ClientKeepsProgress(ctx context.Context) bool {
 }
 
 // SubtitleFallback identifies the play for which the server had to
-// omit a subtitle. The app can name the file by its version or the
-// source ID it was offered, and can supply the session ID later.
+// omit a subtitle. The app can open the item by its own ID or the
+// version's, and can supply the session ID later.
 type SubtitleFallback struct {
-	Session         string
-	Source, Version accounts.ID
+	Session               string
+	Item, Source, Version accounts.ID
 }
 
 // PlayState is what a player reports about the item it plays.

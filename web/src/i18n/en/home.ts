@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.194.0':
+          'Refreshing the same catalog from several devices is faster. Android TV gets the list of versions when you open a title. Switching between episode and file IDs no longer turns off subtitles for the rest of a series.',
         '0.193.0':
           'Watched and paused episodes load faster when you open a series or season. Movie-only requests in Continue Watching skip known episodes. Large pages now work on 32-bit servers.',
         '0.192.0':
