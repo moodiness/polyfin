@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.193.0':
+          'Os episódios vistos e pausados carregam mais rápido ao abrir uma série ou temporada. Ao pedir apenas filmes em “Continuar assistindo”, os episódios já identificados são ignorados. Servidores de 32 bits agora aceitam páginas muito grandes.',
         '0.192.0':
           'Os filtros de “Continuar assistindo” ficaram mais rápidos em históricos longos. As séries ocultas não fazem mais episódios se repetirem entre páginas. Os canais de TV ao vivo dividem melhor o espaço para voltar na transmissão.',
         '0.191.0':

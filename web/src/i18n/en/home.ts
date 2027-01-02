@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.193.0':
+          'Watched and paused episodes load faster when you open a series or season. Movie-only requests in Continue Watching skip known episodes. Large pages now work on 32-bit servers.',
         '0.192.0':
           'Continue Watching filters load faster on long histories. Hidden series no longer cause repeated episodes across pages. Live TV channels share rewind space more fairly.',
         '0.191.0':
