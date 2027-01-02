@@ -344,3 +344,37 @@ func TestCheckAllLeavesTheAddonsOfAServerThatRefusedBackgroundWork(t *testing.T)
 		t.Errorf("asked: %d, %d", len(c.one.times("refusing")), len(c.other.times("slow")))
 	}
 }
+
+// Both checks require a usable manifest. A numeric version is valid
+// for a music addon, even though a Stremio manifest requires a string.
+func TestAddonChecksValidateBothKindsOfManifest(t *testing.T) {
+	t.Parallel()
+	c := newCheckAllAPI(t, time.Millisecond, time.Minute)
+	one := c.install(t, addons.Shared(), c.one.manifest("one"))
+	all := c.install(t, addons.Shared(), c.other.manifest("all"))
+	music := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"songs","name":"Songs","version":2,"resources":["search","stream"],"types":["track"]}`))
+	}))
+	defer music.Close()
+	songs := c.install(t, addons.Shared(), music.URL+"/manifest.json")
+	c.one.answer("one", http.StatusOK) // HTTP 200 with an empty body.
+	c.other.answer("all", http.StatusOK)
+	if status := c.admin.raw(http.MethodPost, "/health/addons/"+one.ID.String()+"/check", "", nil); status != http.StatusOK {
+		t.Fatal(status)
+	}
+	c.run(t)
+	for _, addon := range []addons.Addon{one, all, songs} {
+		h, _ := c.client.Health(addon.ManifestURL, false)
+		want := stremio.FailureInvalidResponse
+		if addon.ID == songs.ID {
+			want = ""
+		}
+		if h.Requests != 2 || h.Failure != want || h.CheckFailed != (want != "") {
+			t.Errorf("%s: %d requests, failure %q, check failed %v", addon.Name(), h.Requests, h.Failure, h.CheckFailed)
+		}
+	}
+	if got := c.told(t); len(got) != 2 || !strings.Contains(got[0].Text, "sent an answer Polyfin cannot read") ||
+		!strings.Contains(got[1].Text, "sent an answer Polyfin cannot read") {
+		t.Errorf("notifications for empty replies: %+v", got)
+	}
+}

@@ -2,8 +2,35 @@ package iptv
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+
+	"github.com/moodiness/polyfin/internal/stremio"
 )
+
+func TestTunerCountsAndChannelNumbersFitInTheDatabase(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bad/discover.json":
+			_, _ = w.Write([]byte(`{"DeviceID":"AA","TunerCount":2147483648}`))
+		case "/discover.json":
+			_, _ = w.Write([]byte(`{"DeviceID":"AA","TunerCount":2}`))
+		case "/lineup.json":
+			_, _ = w.Write([]byte(`[{"GuideNumber":"2147483648.5","GuideName":"Test","URL":"http://live.example/1"}]`))
+		}
+	}))
+	defer server.Close()
+	client := stremio.NewClient("test")
+	if _, err := describeTuner(t.Context(), client, server.URL+"/bad", false); !errors.Is(err, ErrInvalidList) {
+		t.Errorf("oversized tuner count: %v", err)
+	}
+	list, err := fetchTuner(t.Context(), requester{client: client}, server.URL, false)
+	if err != nil || len(list.entries) != 1 || list.entries[0].Number != 0 || list.entries[0].GuideNumber != "2147483648.5" {
+		t.Errorf("oversized guide number: %+v, %v", list.entries, err)
+	}
+}
 
 // A tuner's address keeps its path, as proxies that act as a tuner serve
 // it under one; its documents' addresses and a final "/" name the same

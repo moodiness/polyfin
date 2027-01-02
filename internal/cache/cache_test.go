@@ -92,6 +92,36 @@ func TestALifetimeChangeAppliesToKeptEntries(t *testing.T) {
 	}
 }
 
+func TestNewestSkipsExpiredEntriesAndLeavesEvictionOrderAlone(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	c := NewLasting[int, int](3, func() time.Duration { return time.Minute }, func() time.Time { return now })
+	c.Put(1, 10)
+	now = now.Add(time.Minute)
+	c.Put(2, 20)
+	c.Put(3, 30)
+	c.Get(2)
+	now = now.Add(time.Second)
+	var seen []int
+	for k, v := range c.Newest {
+		seen = append(seen, k, v)
+	}
+	if !slices.Equal(seen, []int{3, 30, 2, 20}) {
+		t.Fatalf("newest first: %v", seen)
+	}
+	for k := range c.Newest {
+		if k != 3 {
+			t.Fatalf("first entry: %d", k)
+		}
+		break
+	}
+	c.Put(4, 40)
+	c.Put(5, 50)
+	if _, ok := c.Get(3); ok {
+		t.Fatal("visiting the newest entry changed eviction order")
+	}
+}
+
 func TestNewKeepsEntriesForItsTTL(t *testing.T) {
 	t.Parallel()
 	c := New[string, int](1, time.Hour)

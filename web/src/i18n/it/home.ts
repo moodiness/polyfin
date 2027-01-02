@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.195.0':
+          'Le app TV hanno più tempo per recuperare le versioni mancanti dopo la riproduzione. In Versioni puoi aprire la scheda esatta richiesta dalla TV. Se il cast e la troupe non cambiano, l’aggiornamento è più rapido. Un elenco Xtream non valido non sostituisce più i tuoi canali.',
         '0.194.0':
           'Aggiornare lo stesso catalogo su più dispositivi insieme è più veloce. Android TV riceve la lista delle versioni alla prima apertura della scheda. Se il lettore passa dall’ID dell’episodio a quello del file, i sottotitoli restano attivi per i prossimi episodi.',
         '0.193.0':

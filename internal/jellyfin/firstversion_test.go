@@ -786,17 +786,8 @@ func TestMoonfinMenuCountsTheLastReplyBeforeItsLookupReturns(t *testing.T) {
 	}
 }
 
-func TestMoonfinStopKeepsTheWholeVersionMenu(t *testing.T) {
-	t.Parallel()
-	addon := newScriptedAddon(t, "Batch")
-	h := coldOn(t, 0, 4*time.Second, addon.url)
-	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin for Android TV", 1)
-	addon.replies <- 64
-	before := <-h.askDetails(t.Context(), auth)
-	if before.err != nil || len(before.sources) != 64 {
-		t.Fatalf("initial page: %d versions, %v", len(before.sources), before.err)
-	}
-	selected := before.sources[9]
+func (h heldSetup) playAndStopVersion(t *testing.T, auth string, selected MediaSourceInfo) {
+	t.Helper()
 	p := playbackSetup{testServer: h.testServer}
 	id, err := accounts.ParseID(selected.ETag)
 	if err != nil {
@@ -814,6 +805,127 @@ func TestMoonfinStopKeepsTheWholeVersionMenu(t *testing.T) {
 			t.Fatalf("%s: HTTP %d", route, code)
 		}
 	}
+}
+
+// The two sources that supplied the TV menu can answer at different
+// speeds after a play. A third, failed source means the first menu was
+// never marked complete, even though the TV received all 62 choices.
+func TestMoonfinRefreshAfterPlayingFromAnIncompleteMenu(t *testing.T) {
+	t.Parallel()
+	fast, slow, down := newScriptedAddon(t, "Fast"), newScriptedAddon(t, "Slow"), newScriptedAddon(t, "Down")
+	const second = time.Second
+	h := coldOn(t, 0, second, fast.url, slow.url, down.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin for Android TV", 1)
+	fast.replies <- 28
+	slow.replies <- 34
+	down.replies <- -1
+	eventually(t, "two lists and one failure", func() bool {
+		p := h.progress(t)
+		return p.Known == 62 && p.Pending == 0
+	})
+	before := <-h.askDetails(t.Context(), auth)
+	if before.err != nil || len(before.sources) != 62 {
+		t.Fatalf("initial page: %d versions, %v", len(before.sources), before.err)
+	}
+	h.playAndStopVersion(t, auth, before.sources[9])
+
+	if _, err := h.library.ForgetVersionLists(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	fast.replies <- 28
+	answer := h.askDetails(t.Context(), auth)
+	eventually(t, "partial list", func() bool { return h.progress(t).Known == 28 })
+	select {
+	case got := <-answer:
+		t.Fatalf("refresh returned just %d versions before the second source answered: %v", len(got.sources), got.err)
+	case <-time.After(second / 2):
+	}
+	slow.replies <- 34
+	if got := <-answer; got.err != nil || len(got.sources) != 62 {
+		t.Fatalf("after stop: %d versions, %v", len(got.sources), got.err)
+	}
+	id, _ := accounts.ParseID(h.movie)
+	history, _ := h.handler.menus.Get(versionPageKey{h.user.ID, id})
+	if len(history.recent) != 2 || !history.recent[1].Incomplete || history.recent[0].PreviousVersions != 0 ||
+		history.expected("Moonfin", time.Now()) != 0 || fast.asked.Load() != 2 || slow.asked.Load() != 2 {
+		t.Fatalf("the TV got all its choices without establishing a complete count: %+v", history)
+	}
+	down.replies <- 0
+}
+
+// The previous number of choices is a floor, not a ceiling. Even when
+// the first reply restores it, Moonfin can still collect the next batch.
+func TestMoonfinRefreshCollectsNewChoicesAfterRestoringTheMenu(t *testing.T) {
+	t.Parallel()
+	first, more := newScriptedAddon(t, "First"), newScriptedAddon(t, "More")
+	h := coldOn(t, 0, 3*time.Second, first.url, more.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin", 1)
+	first.replies <- 28
+	more.replies <- 0
+	eventually(t, "initial lists", func() bool {
+		p := h.progress(t)
+		return p.Known == 28 && p.Pending == 0
+	})
+	if got := <-h.askDetails(t.Context(), auth); got.err != nil || len(got.sources) != 28 {
+		t.Fatalf("first menu: %d versions, %v", len(got.sources), got.err)
+	}
+	if _, err := h.library.ForgetVersionLists(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	answer := h.askDetails(t.Context(), auth)
+	eventually(t, "waiting without choices", func() bool {
+		return h.waiting() == 1 && first.asked.Load() == 2 && more.asked.Load() == 2
+	})
+	first.replies <- 28
+	eventually(t, "the previous choices", func() bool { return h.progress(t).Known == 28 })
+	select {
+	case got := <-answer:
+		t.Fatalf("the first reply ended the batch at %d choices: %v", len(got.sources), got.err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	more.replies <- 34
+	if got := <-answer; got.err != nil || len(got.sources) != 62 {
+		t.Fatalf("larger menu: %d versions, %v", len(got.sources), got.err)
+	}
+}
+
+func TestTVRefreshWaitsForPreviousMenuBeforeAnySourceReplies(t *testing.T) {
+	t.Parallel()
+	slow := newScriptedAddon(t, "Slow")
+	const second = 500 * time.Millisecond
+	h := coldOn(t, 0, second, slow.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Jellyfin for Android TV", 1)
+	slow.replies <- 12
+	if got := <-h.askDetails(t.Context(), auth); got.err != nil || len(got.sources) != 12 {
+		t.Fatalf("first menu: %d versions, %v", len(got.sources), got.err)
+	}
+	if _, err := h.library.ForgetVersionLists(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	answer := h.askDetails(t.Context(), auth)
+	eventually(t, "the source to be asked again", func() bool { return slow.asked.Load() == 2 })
+	select {
+	case got := <-answer:
+		t.Fatalf("the TV got a placeholder on refresh: %t, %v", h.placeholder(got.sources), got.err)
+	case <-time.After(second + second/3):
+	}
+	slow.replies <- 12
+	if got := <-answer; got.err != nil || len(got.sources) != 12 || slow.asked.Load() != 2 {
+		t.Fatalf("restored menu: %d versions, %v", len(got.sources), got.err)
+	}
+}
+
+func TestMoonfinStopKeepsTheWholeVersionMenu(t *testing.T) {
+	t.Parallel()
+	addon := newScriptedAddon(t, "Batch")
+	h := coldOn(t, 0, 4*time.Second, addon.url)
+	auth := strings.Replace(app("tv", h.token), "Test App", "Moonfin for Android TV", 1)
+	addon.replies <- 64
+	before := <-h.askDetails(t.Context(), auth)
+	if before.err != nil || len(before.sources) != 64 {
+		t.Fatalf("initial page: %d versions, %v", len(before.sources), before.err)
+	}
+	h.playAndStopVersion(t, auth, before.sources[9])
 	check := func(sources []MediaSourceInfo) {
 		t.Helper()
 		seen := map[string]bool{}
@@ -872,6 +984,119 @@ func TestOnlyACompleteMenuForTheSameAppChangesTheExpectedCount(t *testing.T) {
 	if history.recent[0].PreviousVersions != 0 {
 		t.Error("the comparison used an expired menu")
 	}
+}
+
+func TestTVRefreshUsesOnlyRecentChoicesSinceTheLastCompleteMenu(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	const app = "Moonfin"
+	history := menuHistory{}.add(VersionMenu{At: now, App: app, Versions: 12}, library.VersionsReady)
+	history = history.add(VersionMenu{At: now, App: app, Versions: 28}, library.VersionsPending)
+	history = history.add(VersionMenu{At: now, App: app, Versions: 4}, library.VersionsIncomplete)
+	if history.expected(app, now) != 12 || history.refreshCount(app, now) != 28 {
+		t.Fatal("a partial response is a lower bound, not a complete list")
+	}
+	history = history.add(VersionMenu{At: now, App: app, Playback: &PlaybackCounts{Versions: 62}}, library.VersionsPending)
+	if history.refreshCount(app, now) != 62 || history.refreshCount("Jellyfin for Android TV", now) != 0 ||
+		history.refreshCount(app, now.Add(menuLife)) != 0 {
+		t.Fatal("a TV's playback list must apply only to that app and within the menu lifetime")
+	}
+	history = history.add(VersionMenu{At: now, App: app}, library.VersionsReady)
+	if history.refreshCount(app, now) != 0 {
+		t.Fatal("a complete reply withdrew the earlier choices")
+	}
+}
+
+func TestRecentTVTitlesFollowTheViewerAndExactItem(t *testing.T) {
+	t.Parallel()
+	tr := newTracking(t)
+	ctx := t.Context()
+	id, _ := accounts.ParseID(tr.user)
+	user, err := tr.store.User(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(item, client string) {
+		t.Helper()
+		auth := strings.Replace(app("tv", tr.token), "Test App", client, 1)
+		if status, _ := tr.call(http.MethodGet, "/Items/"+item+"?UserId="+tr.user+"&Fields=MediaSources", auth, nil); status != http.StatusOK {
+			t.Fatalf("opening a TV item: %d", status)
+		}
+	}
+	check := func(viewer accounts.User, ids ...string) {
+		t.Helper()
+		got, err := tr.handler.RecentTVTitles(ctx, viewer)
+		if err != nil || len(got) != len(ids) {
+			t.Fatalf("recent titles: %d, want %d, %v", len(got), len(ids), err)
+		}
+		for i, title := range got {
+			if title.Item.ID.String() != ids[i] || title.Menu.App == "" || title.Menu.At.IsZero() {
+				t.Errorf("recent title %d: %s (%s), want %s", i, title.Item.ID, title.Menu.App, ids[i])
+			}
+		}
+	}
+	open(tr.movie, "Jellyfin Web")
+	check(user)
+	open(tr.movie, "Moonfin for Android TV")
+	open(tr.episodes[1], "Jellyfin Android TV")
+	open(tr.movie, "Moonfin for Android TV")
+	check(user, tr.movie, tr.episodes[1])
+	check(tr.testServer.user("other", nil))
+	if status := tr.send(t, http.MethodPost, "/Polyfin/UserItems/"+tr.series+"/Hidden", nil); status != http.StatusNoContent {
+		t.Fatalf("hiding the series: %d", status)
+	}
+	check(user, tr.movie)
+}
+
+func TestRecentTVTitlesLimitFollowsOpeningTimeAndVisibility(t *testing.T) {
+	t.Parallel()
+	tr := newTracking(t)
+	ctx := t.Context()
+	id, _ := accounts.ParseID(tr.user)
+	user, err := tr.store.User(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var movies QueryResult
+	tr.get(t, "/Items?ParentId="+tr.views["Top"], tr.token, &movies)
+	var opened []string
+	for _, movie := range movies.Items {
+		opened = append(opened, movie.Id)
+	}
+	opened = append(opened, tr.episodes...)
+	if len(opened) != 6 {
+		t.Fatal("expected three movies and three episodes")
+	}
+	now := time.Now()
+	for i, item := range opened {
+		title, _ := accounts.ParseID(item)
+		menu := VersionMenu{App: "Moonfin", At: now.Add(time.Duration(i-6) * time.Second)}
+		tr.handler.menus.Put(versionPageKey{id, title}, menuHistory{recent: []VersionMenu{menu}})
+	}
+	// A later playback reply updates the oldest entry in the cache.
+	movie, _ := accounts.ParseID(tr.movie)
+	tr.handler.menus.Update(versionPageKey{id, movie}, func(m menuHistory, _ bool) (menuHistory, bool) {
+		m.recent = slices.Clone(m.recent)
+		m.recent[0].Playback = &PlaybackCounts{Versions: 4}
+		return m, true
+	})
+	check := func(want []string) {
+		t.Helper()
+		titles, err := tr.handler.RecentTVTitles(ctx, user)
+		var got []string
+		for _, title := range titles {
+			got = append(got, title.Item.ID.String())
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("recent titles: %v, want %v, %v", got, want, err)
+		}
+	}
+	slices.Reverse(opened)
+	check(opened[:5])
+	if status := tr.send(t, http.MethodPost, "/Polyfin/UserItems/"+tr.series+"/Hidden", nil); status != http.StatusNoContent {
+		t.Fatalf("hiding the series: %d", status)
+	}
+	check(opened[3:])
 }
 
 // A missing source can take longer than the refresh budget. A second

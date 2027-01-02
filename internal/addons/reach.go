@@ -115,7 +115,9 @@ func Locate[T any](ctx context.Context, address string, confined bool, known Net
 		first, second = second, first
 	}
 	value, network, err := try(first)
-	if err == nil || ctx.Err() != nil {
+	// A valid manifest of another kind already located the server.
+	// Do not try another network just because the addon changed.
+	if err == nil || ctx.Err() != nil || errors.Is(err, ErrKindChanged) {
 		return value, network, err
 	}
 	other, network, otherErr := try(second)
@@ -310,8 +312,8 @@ func (s *Store) locateByReading(ctx context.Context, sources []unlocated) []unlo
 		if ctx.Err() != nil {
 			return append(unread, source)
 		}
-		f, err := s.fetch(ctx, source.manifestURL, false, "")
-		if err != nil || f.kind != source.kind {
+		f, err := s.fetch(ctx, source.manifestURL, false, "", source.kind)
+		if err != nil {
 			unread = append(unread, source)
 			continue
 		}

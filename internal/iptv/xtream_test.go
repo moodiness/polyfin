@@ -62,10 +62,23 @@ func (x *xtreamServer) account(password string) Account {
 	return Account{Kind: addons.KindXtream, Server: x.url + "/", Username: "user", Password: password}
 }
 
-// The provider ends its list with the wrong delimiter after one channel.
-// Adding movies from the same account must leave the live retry in place.
+// The provider sends a broken list on the second download. Adding movies
+// from the same account must leave the live retry in place.
 func TestInterruptedXtreamRefreshKeepsTheLineupUntilRetry(t *testing.T) {
 	t.Parallel()
+	for name, broken := range map[string]string{
+		"wrong delimiter": `[{"name":"News","stream_id":1}}`,
+		"second document": `[{"name":"News","stream_id":1}][{"name":"Sports","stream_id":2}]`,
+		"invalid text":    `[{"name":"News\u0000","stream_id":1}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			checkLiveRetry(t, broken)
+		})
+	}
+}
+
+func checkLiveRetry(t *testing.T, broken string) {
 	e := newEnv(t)
 	ctx, scope := t.Context(), addons.Shared()
 	var downloads atomic.Int32
@@ -74,11 +87,10 @@ func TestInterruptedXtreamRefreshKeepsTheLineupUntilRetry(t *testing.T) {
 		case "":
 			_, _ = w.Write([]byte(`{"user_info":{"auth":1}}`))
 		case "get_live_streams":
-			_, _ = w.Write([]byte(`[{"name":"News","stream_id":1}`))
 			if downloads.Add(1) == 2 {
-				_, _ = w.Write([]byte(`}`))
+				_, _ = w.Write([]byte(broken))
 			} else {
-				_, _ = w.Write([]byte(`,{"name":"Sports","stream_id":2}]`))
+				_, _ = w.Write([]byte(`[{"name":"News","stream_id":1},{"name":"Sports","stream_id":2}]`))
 			}
 		case "get_vod_streams":
 			_, _ = w.Write([]byte(`[{"name":"Movie","stream_id":3}]`))
@@ -137,6 +149,70 @@ func TestInterruptedXtreamRefreshKeepsTheLineupUntilRetry(t *testing.T) {
 		t.Errorf("after retry: %d downloads, %q, %d failures, last success %v", downloads.Load(), s.Error, s.Failures, s.FetchedAt)
 	}
 	kept()
+}
+
+// A NUL in a series description is valid JSON but PostgreSQL cannot
+// store it. Roll the entire account back and keep refreshing other lists.
+func TestOneBadSeriesDoesNotStopScheduledRefreshes(t *testing.T) {
+	t.Parallel()
+	checkBadXtreamAccount(t, "get_series", `[{"name":"Story","series_id":1,"plot":"A\u0000B"}]`)
+}
+
+func TestAnOversizedConnectionLimitDoesNotStopScheduledRefreshes(t *testing.T) {
+	t.Parallel()
+	checkBadXtreamAccount(t, "", `{"user_info":{"auth":1,"max_connections":2147483648}}`)
+}
+
+func checkBadXtreamAccount(t *testing.T, action, broken string) {
+	e := newEnv(t)
+	ctx, scope := t.Context(), addons.Shared()
+	var downloads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		request := r.URL.Query().Get("action")
+		if request == "" {
+			downloads.Add(1)
+		}
+		if request == action && downloads.Load() == 2 {
+			_, _ = w.Write([]byte(broken))
+			return
+		}
+		switch request {
+		case "":
+			_, _ = w.Write([]byte(`{"user_info":{"auth":1,"max_connections":"2"}}`))
+		case "get_live_streams":
+			if downloads.Load() == 1 {
+				_, _ = w.Write([]byte(`[{"name":"News","stream_id":1}]`))
+			} else {
+				_, _ = w.Write([]byte(`[]`))
+			}
+		case "get_series":
+			_, _ = w.Write([]byte(`[{"name":"Story","series_id":1}]`))
+		default:
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	t.Cleanup(server.Close)
+	account := Account{Kind: addons.KindXtream, Server: server.URL, Username: "user", Password: "pass"}
+	id := must(e.service.Add(ctx, scope, NewSource{Name: "TV", Account: account, Options: &OptionsPatch{Series: new(true)}}, false)).ID
+	other := newPlaylistServer(t, "#EXTM3U\n")
+	must(e.service.Add(ctx, scope, NewSource{Name: "Another", Account: Account{Kind: addons.KindM3U, URL: other.url}}, false))
+	e.later(time.Hour)
+	if err := e.service.RefreshDue(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	s := must(e.service.Source(ctx, scope, id))
+	if s.Error != errorMalformed || s.Failures != 1 || s.Channels != 1 || s.VOD.Series != 1 || s.MaxConnections == nil ||
+		*s.MaxConnections != 2 || other.downloads.Load() != 2 {
+		t.Fatalf("after failure: %q, %d failures, %d channels, %d series, %d other downloads", s.Error, s.Failures, s.Channels, s.VOD.Series, other.downloads.Load())
+	}
+	e.later(5 * time.Minute)
+	if err := e.service.RefreshDue(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	s = must(e.service.Source(ctx, scope, id))
+	if s.Error != "" || s.Channels != 0 || s.VOD.Series != 1 || downloads.Load() != 3 || other.downloads.Load() != 2 {
+		t.Errorf("after retry: %q, %d channels, %d series, %d downloads, %d other downloads", s.Error, s.Channels, s.VOD.Series, downloads.Load(), other.downloads.Load())
+	}
 }
 
 func TestAddingLiveChannelsKeepsTheSeriesRefresh(t *testing.T) {

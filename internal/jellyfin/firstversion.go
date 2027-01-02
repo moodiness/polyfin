@@ -180,6 +180,27 @@ func (m menuHistory) expected(app string, now time.Time) int {
 	return 0
 }
 
+// A TV can already have a large menu while one source is still answering
+// or failed. Use the choices it received as a lower bound on a refresh,
+// without calling that first list complete in diagnostics. A newer
+// complete list supersedes every older response, even if it is empty.
+func (m menuHistory) refreshCount(app string, now time.Time) int {
+	count := m.expected(app, now)
+	for _, menu := range m.recent {
+		if menu.App != app {
+			continue
+		}
+		if !menu.Pending && !menu.Incomplete || !now.Before(menu.At.Add(menuLife)) {
+			break
+		}
+		count = max(count, menu.Versions)
+		if menu.Playback != nil {
+			count = max(count, menu.Playback.Versions)
+		}
+	}
+	return count
+}
+
 // Keep a summary of the last five detail responses. A PlaybackInfo
 // request for one version is not a menu refresh.
 func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, item library.Item, sources []MediaSourceInfo, state library.VersionState, start time.Time) {
@@ -220,7 +241,7 @@ func (h *Handler) recordVersionMenu(ctx context.Context, user accounts.User, ite
 }
 
 // A TV may ask for PlaybackInfo to replace a placeholder. Keep both
-// counts without treating a play as a new menu or changing wait targets.
+// counts without treating a play as a new menu.
 func (h *Handler) recordTVPlayback(ctx context.Context, user accounts.User, item library.Item, sources []MediaSourceInfo, arrived time.Time) {
 	c := callerFrom(ctx)
 	app := versionMenuApp(c)
@@ -262,7 +283,7 @@ type menuTarget struct {
 
 func (h *Handler) previousMenu(ctx context.Context, user, item accounts.ID, app string) menuTarget {
 	history, _ := h.menus.Get(versionPageKey{user, item})
-	target := menuTarget{count: history.expected(app, time.Now())}
+	target := menuTarget{count: history.refreshCount(app, time.Now())}
 	if choices, err := h.versionChoices(ctx, user); err == nil {
 		target.chosen = choices.ByItem[item]
 	}
@@ -352,7 +373,11 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 		if !collecting || target != (menuTarget{}) && len(versions) >= target.count {
 			offered = choices()
 		}
-		restore := len(offered) > 0 && h.missingFromMenu(ctx, user, item.ID, target, versions, offered)
+		// On a refresh all sources may be slow. Give a previously visible
+		// menu the same shared window even before its first reply. Keep
+		// a longer configured wait for the first choice intact.
+		restore := target.count >= 2 && seconds <= 3 && len(offered) == 0 ||
+			len(offered) > 0 && h.missingFromMenu(ctx, user, item.ID, target, versions, offered)
 		if collecting {
 			// A third, slow addon need not delay the restored menu.
 			if len(offered) > 0 && !restore {
@@ -366,7 +391,9 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 			// Android TV. Share the lookups but keep both time limits.
 			// Time already spent waiting for a pair counts toward each.
 			limits := library.MenuDeadlines{Batch: start.Add(second), Restore: start.Add(3 * second)}
-			if batch := time.Now().Add(second / 5); batch.Before(limits.Batch) {
+			// Joining an empty refresh shares its deadline, but the
+			// short Moonfin batch starts only with actual choices.
+			if batch := time.Now().Add(second / 5); len(offered) > 0 && batch.Before(limits.Batch) {
 				limits.Batch = batch
 			}
 			shared, asking := h.Library.CollectUntil(user, item.ID, limits)
@@ -382,7 +409,7 @@ func (h *Handler) awaitFirstVersion(ctx context.Context, user accounts.User, ite
 			if left <= 0 {
 				return versions, state
 			}
-			collecting = true
+			collecting = len(offered) > 0
 			firstOnly = nil
 			deadline.Reset(left)
 		}

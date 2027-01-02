@@ -25,6 +25,9 @@ const versions: typeof en = {
     asUserHelp:
       'Le versioni dipendono dall’utente: i suoi add-on, i torrent, il suo gruppo di qualità, i suoi filtri delle versioni e la sua lingua audio.',
     you: (name: string) => `${name} (tu)`,
+    recentTV: 'Titoli recenti sulla TV',
+    noRecentTV:
+      'Nessuna risposta TV recente per questo account. Apri un film o un episodio in Moonfin o Jellyfin per Android TV e controlla di nuovo.',
     find: 'Trova un titolo',
     search: 'Film o serie',
     searchHelp: 'Cerca nelle librerie che vede questo utente. Una serie elenca i suoi episodi.',
@@ -91,7 +94,8 @@ const versions: typeof en = {
       unknown: 'Non verificato',
       sent: (count: number) =>
         `Ultimo elenco inviato da Polyfin a questa app · ${count} ${count === 1 ? 'versione' : 'versioni'}`,
-      noResponse: 'Nessun elenco inviato di recente a questa app.',
+      noResponse:
+        'Nessuna risposta recente per questa app e questo titolo. In Versioni, seleziona l’account e apri la scheda corretta in Titoli recenti sulla TV.',
       counter: 'Contatore delle versioni sulla TV',
       visible: 'Versioni visibili nel menu della TV',
       remembered: 'Scelta salvata nel menu della TV',

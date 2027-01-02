@@ -569,6 +569,7 @@ func New(options Options) http.Handler {
 	mux.Handle("POST /admin/api/quick-connect", h.signedIn(h.quickConnectApprove))
 	if options.Versions != nil && options.Titles != nil {
 		mux.Handle("GET /admin/api/titles", h.administrator(h.versionTitles))
+		mux.Handle("GET /admin/api/titles/recent-tv", h.administrator(h.recentTVTitles))
 		mux.Handle("GET /admin/api/titles/{id}", h.administrator(h.versionTitle))
 		mux.Handle("GET /admin/api/titles/{id}/episodes", h.administrator(h.versionEpisodes))
 		mux.Handle("GET /admin/api/titles/{id}/versions", h.administrator(h.titleVersions))

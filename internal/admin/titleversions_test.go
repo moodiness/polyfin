@@ -7,9 +7,50 @@ import (
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/jellyfin"
+	"github.com/moodiness/polyfin/internal/library"
 )
 
 type tvMenuVersions struct{ Versions }
+
+func (tvMenuVersions) RecentTVTitles(_ context.Context, user accounts.User) ([]jellyfin.TVTitle, error) {
+	if user.Name != "member" {
+		return nil, nil
+	}
+	return []jellyfin.TVTitle{
+		{Item: library.Item{ID: accounts.ID{1}, Kind: library.KindMovie, Name: "Same title"},
+			Menu: jellyfin.VersionMenu{App: "Moonfin", Versions: 62, WithTracks: 28, Remembered: "first"}},
+		{Item: library.Item{ID: accounts.ID{2}, Kind: library.KindMovie, Name: "Same title"},
+			Menu: jellyfin.VersionMenu{App: "Moonfin", Versions: 28}},
+	}, nil
+}
+
+func TestRecentTVTitlesKeepCopiesApartForTheSelectedViewer(t *testing.T) {
+	t.Parallel()
+	api := newTestAPI(t, 10, func(o *Options, _ testDeps) { o.Versions, o.Titles = tvMenuVersions{}, noTitles{} })
+	admin := api.signedIn("root", true)
+	member := api.signedIn("member", false)
+	const path = "/titles/recent-tv"
+	var rows []map[string]any
+	if status := admin.raw(http.MethodGet, path, "", &rows); status != http.StatusOK || rows == nil || len(rows) != 0 {
+		t.Fatalf("admin's recent titles: %d %+v", status, rows)
+	}
+	asMember := path + "?user=" + api.userID("member").String()
+	if status, _, _ := member.call(http.MethodGet, asMember, nil); status != http.StatusForbidden {
+		t.Fatalf("non-admin: %d", status)
+	}
+	if status := admin.raw(http.MethodGet, asMember, "", &rows); status != http.StatusOK || len(rows) != 2 {
+		t.Fatalf("viewer's recent titles: %d %+v", status, rows)
+	}
+	for i, row := range rows {
+		item, ok := row["item"].(map[string]any)
+		if !ok || item["id"] != (accounts.ID{byte(i + 1)}).String() || row["app"] != "Moonfin" || len(row) != 5 {
+			t.Fatalf("unexpected TV title: %+v", row)
+		}
+	}
+	if rows[0]["versions"] != float64(62) || rows[0]["withTracks"] != float64(28) || rows[1]["versions"] != float64(28) {
+		t.Fatalf("wrong counts: %+v", rows)
+	}
+}
 
 func (tvMenuVersions) ExplainVersions(context.Context, accounts.User, accounts.ID) (jellyfin.VersionsExplanation, error) {
 	return jellyfin.VersionsExplanation{Menus: []jellyfin.VersionMenu{

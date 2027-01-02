@@ -921,7 +921,7 @@ var addonFailures = map[string]i18n.Text{
 	"rate_limited":     {"asked to slow down (too many requests)", "a demandé de ralentir (trop de requêtes)", "hat um Verlangsamung gebeten (zu viele Anfragen)", "pidió reducir el ritmo (demasiadas solicitudes)", "ha chiesto di rallentare (troppe richieste)", "pediu para diminuir o ritmo (requisições demais)"},
 	"server_error":     {"answered with a server error", "a répondu par une erreur serveur", "hat mit einem Serverfehler geantwortet", "respondió con un error del servidor", "ha risposto con un errore del server", "respondeu com um erro do servidor"},
 	"http_error":       {"refused the request", "a refusé la requête", "hat die Anfrage abgelehnt", "rechazó la solicitud", "ha rifiutato la richiesta", "recusou a requisição"},
-	"invalid_response": {"sent an answer too large", "a envoyé une réponse trop grande", "hat eine zu große Antwort gesendet", "envió una respuesta demasiado grande", "ha inviato una risposta troppo grande", "enviou uma resposta grande demais"},
+	"invalid_response": {"sent an answer Polyfin cannot read", "a envoyé une réponse que Polyfin ne sait pas lire", "hat eine Antwort gesendet, die Polyfin nicht lesen kann", "envió una respuesta que Polyfin no puede leer", "ha inviato una risposta che Polyfin non riesce a leggere", "enviou uma resposta que o Polyfin não consegue ler"},
 }
 
 // searchFailures name the failures of search catalogs' requests, as the
@@ -934,7 +934,7 @@ var searchFailures = map[string]i18n.Text{
 	"rate_limited":     {"asked to slow down (too many requests)", "a demandé de ralentir (trop de requêtes)", "hat um Verlangsamung gebeten (zu viele Anfragen)", "pidió reducir el ritmo (demasiadas solicitudes)", "ha chiesto di rallentare (troppe richieste)", "pediu para diminuir o ritmo (requisições demais)"},
 	"server_error":     {"answered with a server error", "a répondu par une erreur serveur", "hat mit einem Serverfehler geantwortet", "respondió con un error del servidor", "ha risposto con un errore del server", "respondeu com um erro do servidor"},
 	"http_error":       {"refused the request", "a refusé la requête", "hat die Anfrage abgelehnt", "rechazó la solicitud", "ha rifiutato la richiesta", "recusou a requisição"},
-	"invalid_response": {"sent an answer Polyfin cannot read", "a envoyé une réponse que Polyfin ne sait pas lire", "hat eine Antwort gesendet, die Polyfin nicht lesen kann", "envió una respuesta que Polyfin no puede leer", "ha inviato una risposta che Polyfin non riesce a leggere", "enviou uma resposta que o Polyfin não consegue ler"},
+	"invalid_response": addonFailures["invalid_response"],
 }
 
 // diskFolders name the folders whose disks are measured.

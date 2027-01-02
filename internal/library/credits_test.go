@@ -1,13 +1,121 @@
 package library
 
 import (
+	"context"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
 	"github.com/moodiness/polyfin/internal/stremio"
 )
+
+// Refreshes that leave a title's entire cast unchanged take no row
+// locks. A changed cast still replaces the credits in full.
+func TestRefreshingCreditsLeavesUnchangedPeopleUnlocked(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	title, other := itemID(titleKey(KindMovie, "tt1")), itemID(titleKey(KindMovie, "tt2"))
+	ana, ben, cleo := PersonID("Ana Actor"), PersonID("Ben Actor"), PersonID("Cleo Actor")
+	save := func(id accounts.ID, credits []Person, confined bool) {
+		t.Helper()
+		if err := e.service.saveCredits(t.Context(), id, credits, confined); err != nil {
+			t.Fatal(err)
+		}
+	}
+	credits := []Person{
+		{Name: "Ana Actor", Type: "Actor", Image: "https://images.example/ana.jpg"},
+		{Name: "Ana Actor", Type: "Director"},
+		{Name: "Ben Actor", Type: "Actor"},
+		{Name: "Cleo Actor", Type: "Actor"},
+	}
+	save(other, credits[:1], false)
+	save(title, credits, false)
+	ids := []accounts.ID{ana, ben, cleo}
+	before := e.itemVersions(ids)
+	save(title, credits, false)
+	if after := e.itemVersions(ids); !maps.Equal(before, after) {
+		t.Errorf("unchanged cast written or locked: %v, then %v", before, after)
+	}
+	// All the names left still match. Only Cleo's absence changes.
+	save(title, credits[:3], false)
+	if r, err := e.service.load(t.Context(), cleo); err != nil || len(r.Credits[title.String()]) != 0 {
+		t.Errorf("dropped credit: %v, %v", r.Credits, err)
+	}
+	credits[2].Type = "Writer"
+	save(title, credits[:3], false)
+	for id, want := range map[accounts.ID][]string{ana: {"Actor", "Director"}, ben: {"Writer"}, cleo: nil} {
+		r, err := e.service.load(t.Context(), id)
+		if err != nil || !slices.Equal(r.Credits[title.String()], want) {
+			t.Errorf("%s's credits: %v, want %v: %v", id, r.Credits, want, err)
+		}
+		if id == ana && !slices.Equal(r.Credits[other.String()], []string{"Actor"}) {
+			t.Errorf("other title lost: %v", r.Credits)
+		}
+	}
+
+	// A new photo and a change to how the server may fetch it are
+	// independent of the roles. Both must still reach the stored record.
+	credits[0].Image = "https://images.example/new.jpg"
+	for _, confined := range []bool{false, true} {
+		save(title, credits[:3], confined)
+		r, err := e.service.load(t.Context(), ana)
+		if err != nil || r.Person == nil || r.Person.Image != credits[0].Image || r.Confined != confined {
+			t.Errorf("changed photo: %+v, confined %v: %v", r.Person, r.Confined, err)
+		}
+	}
+}
+
+// Ana sorts before Ben in lock order. While the refresh waits for Ana,
+// another writer removes Ben's credit. The refresh must restore both,
+// even though its first read found Ben's credit unchanged.
+func TestRefreshingCreditsRestoresACreditRemovedWhileWaiting(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := t.Context()
+	title, other := itemID(titleKey(KindMovie, "tt1")), itemID(titleKey(KindMovie, "tt2"))
+	cast := []Person{{Name: "Ana Actor", Type: "Actor"}, {Name: "Ben Actor", Type: "Actor"}}
+	if err := e.service.saveCredits(ctx, title, cast[1:], false); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.service.saveCredits(ctx, other, cast[:1], false); err != nil {
+		t.Fatal(err)
+	}
+	holder, err := e.service.db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(context.WithoutCancel(ctx)) }()
+	var pid int
+	if err := holder.QueryRow(ctx, "SELECT pg_backend_pid() FROM items WHERE id = $1 FOR UPDATE", PersonID(cast[0].Name)).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	saved := make(chan error, 1)
+	go func() { saved <- e.service.saveCredits(ctx, title, cast, false) }()
+	eventually(t, "the refresh to wait for Ana", func() bool {
+		var waiting bool
+		return e.service.db.QueryRow(ctx, "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))", pid).Scan(&waiting) == nil && waiting
+	})
+	clearing, cancel := context.WithTimeout(ctx, holdLimit)
+	defer cancel()
+	if err := e.service.saveCredits(clearing, title, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range cast {
+		r, err := e.service.load(ctx, PersonID(p.Name))
+		if err != nil || !slices.Equal(r.Credits[title.String()], []string{"Actor"}) {
+			t.Errorf("%s's credits after the refresh: %v, %v", p.Name, r.Credits, err)
+		}
+	}
+}
 
 // A title described again credits the people its new description lists:
 // someone it no longer lists loses it on their page, as in Jellyfin, where

@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versão instalada',
       all: 'Todas as versões',
       highlights: {
+        '0.195.0':
+          'Os aplicativos de TV têm mais tempo para recuperar as versões que faltam após a reprodução. Em Versões, você pode abrir a ficha exata solicitada pela TV. A atualização do elenco e da equipe ficou mais rápida quando não há mudanças. Uma lista inválida do Xtream não substitui mais seus canais.',
         '0.194.0':
           'Atualizar o mesmo catálogo em vários dispositivos ao mesmo tempo ficou mais rápido. A Android TV recebe a lista de versões na primeira abertura da ficha. Se o player trocar o ID do episódio pelo do arquivo, as legendas continuam ativas nos próximos episódios.',
         '0.193.0':

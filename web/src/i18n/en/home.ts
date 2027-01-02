@@ -64,6 +64,8 @@ const home = {
       installed: 'Installed',
       all: 'All releases',
       highlights: {
+        '0.195.0':
+          'TV apps get more time to recover missing versions after playback. Under Versions, you can open the exact title the TV requested. Refreshing unchanged cast and crew is faster. An invalid Xtream list no longer replaces your channels.',
         '0.194.0':
           'Refreshing the same catalog from several devices is faster. Android TV gets the list of versions when you open a title. Switching between episode and file IDs no longer turns off subtitles for the rest of a series.',
         '0.193.0':

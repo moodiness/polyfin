@@ -504,7 +504,7 @@ func channelNumber(raw string) (int, string) {
 		return 0, ""
 	}
 	number, err := strconv.Atoi(whole)
-	if err != nil {
+	if err != nil || number > math.MaxInt32 {
 		return 0, ""
 	}
 	if !decimal {

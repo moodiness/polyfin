@@ -27,6 +27,7 @@ import (
 // Versions explains titles' versions and acts on them (see
 // jellyfin.Handler.ExplainVersions).
 type Versions interface {
+	RecentTVTitles(ctx context.Context, user accounts.User) ([]jellyfin.TVTitle, error)
 	ExplainVersions(ctx context.Context, user accounts.User, id accounts.ID) (jellyfin.VersionsExplanation, error)
 	PinVersion(ctx context.Context, by, user accounts.User, item, id accounts.ID) error
 	UnpinVersion(ctx context.Context, item accounts.ID) error
@@ -141,6 +142,32 @@ func (h *handler) versionTitles(w http.ResponseWriter, r *http.Request) {
 	result := make([]*liveItemJSON, 0, len(items))
 	for _, item := range items[:min(len(items), maxTitleResults)] {
 		result = append(result, newLiveItemJSON(item))
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+// recentTVTitles exposes only the counts needed to distinguish copies.
+func (h *handler) recentTVTitles(w http.ResponseWriter, r *http.Request) {
+	user, ok := h.versionsUser(w, r)
+	if !ok {
+		return
+	}
+	titles, err := h.Versions.RecentTVTitles(r.Context(), user)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
+	type reply struct {
+		Item       *liveItemJSON `json:"item"`
+		At         time.Time     `json:"at"`
+		App        string        `json:"app"`
+		Versions   int           `json:"versions"`
+		WithTracks int           `json:"withTracks"`
+	}
+	result := make([]reply, 0, len(titles))
+	for _, title := range titles {
+		menu := title.Menu
+		result = append(result, reply{newLiveItemJSON(title.Item), menu.At, menu.App, menu.Versions, menu.WithTracks})
 	}
 	writeJSON(w, http.StatusOK, result)
 }

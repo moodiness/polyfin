@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.195.0':
+          'TV-Apps haben nach der Wiedergabe mehr Zeit, fehlende Versionen zu laden. Unter Versionen kannst du genau den Eintrag öffnen, den der Fernseher angefordert hat. Unveränderte Besetzungslisten werden schneller aktualisiert. Eine ungültige Xtream-Liste ersetzt deine Sender nicht mehr.',
         '0.194.0':
           'Der gleichzeitige Abruf desselben Katalogs auf mehreren Geräten ist schneller. Android TV erhält die Versionsliste schon beim ersten Öffnen. Wechselt der Player von der Folgen-ID zur Datei-ID, bleiben die Untertitel für die nächsten Folgen aktiviert.',
         '0.193.0':

@@ -90,6 +90,7 @@ func TestDecimalChannelNumbersAreKept(t *testing.T) {
 		"#EXTINF:-1 channel-number=\"12.10\",Other Name\nhttp://live.example/3.ts\n"+
 		"#EXTINF:-1 tvg-chno=\"none\" tvg-channel-no=\"9\",Fallback\nhttp://live.example/4.ts\n"+
 		"#EXTINF:-1 tvg-chno=\"1.2.3\",Not One\nhttp://live.example/5.ts\n"+
+		"#EXTINF:-1 tvg-chno=\"2147483648.5\",Overflow\nhttp://live.example/7.ts\n"+
 		"#EXTINF:-1 tvg-chno=\"-4.5\",Negative\nhttp://live.example/6.ts\n")
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +99,7 @@ func TestDecimalChannelNumbersAreKept(t *testing.T) {
 	for _, e := range entries {
 		got = append(got, fmt.Sprintf("%s %d %q", e.Name, e.Number, e.GuideNumber))
 	}
-	want := []string{`Whole 104 ""`, `Decimal 104 "104.5"`, `Other Name 12 "12.10"`, `Fallback 9 ""`, `Not One 0 ""`, `Negative 0 ""`}
+	want := []string{`Whole 104 ""`, `Decimal 104 "104.5"`, `Other Name 12 "12.10"`, `Fallback 9 ""`, `Not One 0 ""`, `Overflow 0 ""`, `Negative 0 ""`}
 	if !slices.Equal(got, want) {
 		t.Errorf("numbers: %q, want %q", got, want)
 	}

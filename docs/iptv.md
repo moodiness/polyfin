@@ -415,7 +415,9 @@ The list is downloaded:
 
 - If a download fails, Polyfin keeps the previous channels. The provider may still be unable to play them. Check the source's page or **System › Health** for the reason and the number of consecutive failures.
 - Each source follows its own [retry schedule](live-tv.md#when-guides-are-fetched). A successful refresh of all enabled lists clears the failure count.
-- If an Xtream list ends with a missing or mismatched bracket, Polyfin keeps the previous lists, including channel edits and guide assignments. Turning on movies or series can download just those titles. This leaves any scheduled retry for live channels in place.
+- If an Xtream list is truncated, contains a second list or error message after the first, or contains text the database cannot store, Polyfin keeps the previous lists, including channel edits and guide assignments. Other sources can still refresh.
+- If an Xtream connection limit or an HDHomeRun tuner count is too large to store, the refresh fails for that source alone. If only a channel number is too large, Polyfin keeps the channel and omits the number.
+- Turning on movies or series can download just those titles. This leaves any scheduled retry for live channels in place.
 - If you change accounts during a download, Polyfin discards the old account's reply.
 - After every list refresh and change of options, channels are mapped to the guides again.
 - After every successful download and change of options, an Xtream account with **Describe new titles after each download** on describes its titles that need it (see [Describing titles in the background](iptv-movies-and-series.md#describing-titles-in-the-background)).

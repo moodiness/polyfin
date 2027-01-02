@@ -2,11 +2,13 @@ package iptv
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/addons"
@@ -99,6 +101,11 @@ func (s *Service) stored(ctx context.Context, tx pgx.Tx, source addons.Addon, li
 		}
 	}
 	if err := storeDownload(ctx, tx, source.ID, list, at); err != nil {
+		// PostgreSQL rejects invalid text in the list, including NUL in
+		// plain text (22021) and in JSON fields (22P05).
+		if pg, ok := errors.AsType[*pgconn.PgError](err); ok && (pg.Code == "22021" || pg.Code == "22P05") {
+			return ErrInvalidList
+		}
 		return err
 	}
 	// Whether the source's movies and episodes count against its

@@ -53,11 +53,13 @@ func TestAnXtreamCategoryListIsBoundedInCategories(t *testing.T) {
 		"at":      categories(maxCategories),
 		"past":    categories(maxCategories + 1),
 		"empties": "[" + strings.Repeat("{},", 4*maxCategories) + "{}]",
-		"null":    "null",
+		"null":    "null\r\n",
 		"object":  `{"category_id":"1"}`,
 		"number":  `[5]`,
 		"cut":     `[{"category_id":"1"}`,
 		"wrong":   `[{} }`,
+		"extra":   "null []",
+		"html":    "[]\n<html>",
 	})
 	names, err := xtreamCategories(t.Context(), client, account, false, "at")
 	if err != nil || len(names) != maxCategories || names["1"] != "Group 1" || names[text(fmt.Sprint(maxCategories))] != fmt.Sprintf("Group %d", maxCategories) {
@@ -71,7 +73,7 @@ func TestAnXtreamCategoryListIsBoundedInCategories(t *testing.T) {
 	if names, err := xtreamCategories(t.Context(), client, account, false, "null"); err != nil || names == nil || len(names) != 0 {
 		t.Errorf("null: %v, %v; want no category", names, err)
 	}
-	for _, action := range []string{"object", "number", "cut", "wrong"} {
+	for _, action := range []string{"object", "number", "cut", "wrong", "extra", "html"} {
 		if _, err := xtreamCategories(t.Context(), client, account, false, action); !errors.Is(err, ErrInvalidList) {
 			t.Errorf("%s: %v, want ErrInvalidList", action, err)
 		}
@@ -97,6 +99,16 @@ func TestAnXtreamTitleListMustEnd(t *testing.T) {
 // large, rather than decoded whole within what a list may weigh.
 func TestAnXtreamLoginAnswerIsBoundedInBytes(t *testing.T) {
 	t.Parallel()
+	valid := `{"user_info":{"auth":1}}`
+	for _, size := range []int{maxLoginSize, maxLoginSize + 1} {
+		client, account := answeringXtream(t, map[string]string{
+			"": valid + strings.Repeat(" ", size-len(valid)),
+		})
+		_, err := fetchXtream(t.Context(), client, account, false, parts{})
+		if size == maxLoginSize && err != nil || size > maxLoginSize && !errors.Is(err, ErrTooLarge) {
+			t.Errorf("a login answer padded to %d bytes: %v", size, err)
+		}
+	}
 	formats := `"ts"` + strings.Repeat(`,""`, maxLoginSize/3)
 	client, account := answeringXtream(t, map[string]string{
 		"":                    `{"user_info":{"auth":1,"allowed_output_formats":[` + formats + `]}}`,

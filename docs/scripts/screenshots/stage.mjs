@@ -994,6 +994,11 @@ async function play(api, { user, app, title, position, method }) {
     item = found.Items.find((candidate) => candidate.Name === title) ?? item
   }
   if (!item) throw new Error(`${title} is not in ${user.name}'s libraries`)
+  // Open the title on the TV before pressing Play. The administrator
+  // can then find this exact copy under the viewer's recent TV titles.
+  if (app.client === 'Jellyfin Android TV') {
+    await jellyfin.call('GET', `/Items/${item.Id}?userId=${jellyfin.userId}`)
+  }
   const info = await jellyfin.call(
     'POST',
     `/Items/${item.Id}/PlaybackInfo?userId=${jellyfin.userId}`,

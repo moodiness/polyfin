@@ -384,6 +384,7 @@ func TestCheckAllsRefusalForItsRateIsNotToldAtOnce(t *testing.T) {
 	var status atomic.Int32
 	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(int(status.Load()))
+		_, _ = w.Write([]byte(`{"id":"test","name":"Test","version":"1","resources":["catalog"]}`))
 	}))
 	defer addon.Close()
 	manifest := addon.URL + "/manifest.json"
@@ -404,7 +405,32 @@ func TestCheckAllsRefusalForItsRateIsNotToldAtOnce(t *testing.T) {
 			t.Errorf("%s: %+v", c.name, health)
 		}
 		status.Store(http.StatusOK)
-		_, _ = client.Manifest(t.Context(), manifest, false)
+		if _, err := client.Manifest(t.Context(), manifest, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAnUnavailableManifestFailsTheCheck(t *testing.T) {
+	t.Parallel()
+	var status atomic.Int32
+	addon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(int(status.Load()))
+		_, _ = w.Write([]byte(`{"error":"unavailable"}`))
+	}))
+	defer addon.Close()
+	url := addon.URL + "/manifest.json"
+	for code, want := range map[int]string{http.StatusOK: FailureInvalidResponse, http.StatusNotFound: FailureHTTPError, http.StatusNoContent: FailureInvalidResponse} {
+		status.Store(int32(code))
+		client := NewClient("test")
+		_, err := client.Manifest(ByHand(t.Context()), url, false)
+		if code == http.StatusOK && !errors.Is(err, ErrInvalidManifest) || code != http.StatusOK && StatusOf(err) != code {
+			t.Errorf("HTTP %d: %v", code, err)
+		}
+		h, _ := client.Health(url, false)
+		if h.Requests != 1 || h.Failures != 1 || h.Failure != want || !h.CheckFailed {
+			t.Errorf("HTTP %d: failure %q, check failed %v", code, h.Failure, h.CheckFailed)
+		}
 	}
 }
 

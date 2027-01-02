@@ -340,6 +340,18 @@ func TestReplanAnswersAreBounded(t *testing.T) {
 	if again := planID(t, h.replan(session, "replan-0", map[string]any{})); again == first {
 		t.Errorf("the first of 100 replans is still kept")
 	}
+	if w := h.do(http.MethodDelete, "/api/v2/playback/"+session, map[string]any{
+		"installation_id": h.accounts.device.ID.String(), "stop_id": "end",
+	}); w.Code != http.StatusOK {
+		t.Fatalf("stop: %d %s", w.Code, w.Body)
+	}
+	found := h.session(session)
+	if found == nil {
+		t.Fatal("the stop receipt was lost")
+	}
+	if found.replanSize != 0 || len(found.replans) != 0 || len(found.info.MediaSources) != 0 || found.token != "" {
+		t.Errorf("stopped session kept %d bytes of plans and %d sources", found.replanSize, len(found.info.MediaSources))
+	}
 }
 
 // Sessions nobody used for a day are forgotten as new ones start.
@@ -358,24 +370,75 @@ func TestUnusedSessionsAreForgottenAsOthersStart(t *testing.T) {
 	}
 }
 
-// A stop without a sequence never moves the position back behind a
-// sample already applied.
-func TestAStopWithoutSequenceKeepsTheLastSample(t *testing.T) {
+// The app can retry a refused report when the server is available.
+func TestRefusedPlaybackReportsCanBeRetried(t *testing.T) {
+	t.Parallel()
+	refuse := "/Sessions/Playing"
+	h := newHarness(t, func(w http.ResponseWriter, c call) {
+		if c.path == refuse {
+			refuse = ""
+			w.Header().Set("Retry-After", "5")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		playable(w, c)
+	})
+	if w := h.startAnswer(nil); w.Code != http.StatusServiceUnavailable {
+		t.Errorf("refused start: %d", w.Code)
+	}
+	if stopped := h.jellyfin.called(http.MethodDelete, "/Videos/ActiveEncodings"); len(stopped) != 1 {
+		t.Errorf("refused start released %d play sessions", len(stopped))
+	}
+	session, _ := h.start(nil)
+	path := "/api/v2/playback/" + session
+	installation := h.accounts.device.ID.String()
+	for _, step := range []struct {
+		method, url, report, outcome string
+		body                         map[string]any
+	}{
+		{http.MethodPost, path + "/progress", "/Sessions/Playing/Progress", "applied",
+			map[string]any{"installation_id": installation, "sequence": 1, "position": 500}},
+		{http.MethodDelete, path, "/Sessions/Playing/Stopped", "stopped",
+			map[string]any{"installation_id": installation, "stop_id": "end", "sequence": 2, "position": 600}},
+	} {
+		refuse = step.report
+		if w := h.do(step.method, step.url, step.body); w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "5" {
+			t.Errorf("refused %s: %d %s", step.outcome, w.Code, w.Body)
+		}
+		w := h.do(step.method, step.url, step.body)
+		var m mutation
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &m) != nil || m.Outcome != step.outcome {
+			t.Errorf("retry of %s: %d %s", step.outcome, w.Code, w.Body)
+		}
+	}
+}
+
+// A stop without a newer, usable position keeps the sample already applied.
+func TestAStopWithoutANewerPositionKeepsTheLastSample(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, playable)
-	session, _ := h.start(nil)
 	installation := h.accounts.device.ID.String()
-	if w := h.do(http.MethodPost, "/api/v2/playback/"+session+"/progress", map[string]any{"installation_id": installation, "sequence": 5,
-		"position": 300.0, "is_paused": false}); w.Code != http.StatusOK {
-		t.Fatalf("progress: %d %s", w.Code, w.Body)
-	}
-	if w := h.do(http.MethodDelete, "/api/v2/playback/"+session, map[string]any{"installation_id": installation, "stop_id": "stop-1",
-		"position": 10.0}); w.Code != http.StatusOK {
-		t.Fatalf("stop: %d %s", w.Code, w.Body)
-	}
-	stopped := h.jellyfin.called(http.MethodPost, "/Sessions/Playing/Stopped")
-	if len(stopped) != 1 || stopped[0].body["PositionTicks"] != float64(300*10_000_000) {
-		t.Errorf("stopped at %v", stopped)
+	for i, stop := range []map[string]any{
+		{"position": 10.0}, {"sequence": 4, "position": 20.0},
+		{"sequence": 6, "position": -1}, {"sequence": 6, "position": 1e12},
+	} {
+		session, _ := h.start(nil)
+		path := "/api/v2/playback/" + session
+		if w := h.do(http.MethodPost, path+"/progress", map[string]any{"installation_id": installation, "sequence": 5,
+			"position": 300.0, "is_paused": false}); w.Code != http.StatusOK {
+			t.Fatalf("progress: %d %s", w.Code, w.Body)
+		}
+		stop["installation_id"], stop["stop_id"] = installation, "stop-1"
+		if w := h.do(http.MethodDelete, path, stop); w.Code != http.StatusOK {
+			t.Fatalf("stop: %d %s", w.Code, w.Body)
+		}
+		stopped := h.jellyfin.called(http.MethodPost, "/Sessions/Playing/Stopped")
+		if len(stopped) != i+1 {
+			t.Fatalf("got %d stops, want %d", len(stopped), i+1)
+		}
+		if got := stopped[i].body["PositionTicks"]; got != float64(300*10_000_000) {
+			t.Errorf("stop %v: got %v ticks", stop, got)
+		}
 	}
 }
 

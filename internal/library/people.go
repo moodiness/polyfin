@@ -61,10 +61,11 @@ const mergedPerson = `excluded.data
 // saved, else the one of their name, or the one it became (see
 // creditedAs).
 func (s *Service) saveCredits(ctx context.Context, title accounts.ID, credits []Person, confined bool) error {
-	credits, err := s.creditedAs(ctx, title, credits)
+	credits, byName, err := s.creditedAs(ctx, title, credits)
 	if err != nil {
 		return err
 	}
+	titleID := title.String()
 	byID := map[accounts.ID]*record{}
 	var people []*record
 	for _, person := range credits {
@@ -85,9 +86,15 @@ func (s *Service) saveCredits(ctx context.Context, title accounts.ID, credits []
 		if r.TMDBID == "" {
 			r.TMDBID = person.TMDB
 		}
-		if types := r.Credits[title.String()]; !slices.Contains(types, person.Type) {
-			r.Credits[title.String()] = append(types, person.Type)
+		if types := r.Credits[titleID]; !slices.Contains(types, person.Type) {
+			r.Credits[titleID] = append(types, person.Type)
 		}
+	}
+	// Only skip an entire refresh. If a single credit changes, another
+	// writer may remove any of the others while this one waits for the
+	// first row lock. Merge them all in that case.
+	if sameCredits(titleID, people, byName) {
+		return nil
 	}
 	// Upserts lock the rows they reach in order: titles crediting the same
 	// people in another order, described together, must not wait on each
@@ -107,8 +114,25 @@ func (s *Service) saveCredits(ctx context.Context, title accounts.ID, credits []
 	_, err = s.db.Exec(ctx, `WITH dropped AS (SELECT id FROM items
 			WHERE kind = 'person' AND data->'credits' ? $1 AND NOT id = ANY($2::uuid[]) ORDER BY id FOR UPDATE)
 		UPDATE items SET data = jsonb_set(items.data, '{credits}', (items.data->'credits') - $1::text), updated_at = now()
-		FROM dropped WHERE items.id = dropped.id`, title.String(), listed)
+		FROM dropped WHERE items.id = dropped.id`, titleID, listed)
 	return err
+}
+
+// sameCredits recognizes a complete set that mergedPerson would leave
+// unchanged. Leave aliases and the cleanup of failed photos to the merge.
+func sameCredits(title string, people []*record, byName map[accounts.ID]record) bool {
+	if len(people) == 0 || len(people) != len(byName) {
+		return false
+	}
+	for _, r := range people {
+		old := byName[r.ID]
+		if old.Key != r.Key || old.SameAs != "" || old.Person == nil || *old.Person != *r.Person ||
+			old.TMDBID != r.TMDBID || old.Confined != r.Confined || old.DeadPhotos != nil ||
+			!slices.Equal(old.Credits[title], r.Credits[title]) {
+			return false
+		}
+	}
+	return true
 }
 
 // People kept by name, and by TMDB identifier.
@@ -136,16 +160,31 @@ func (s *Service) saveCredits(ctx context.Context, title accounts.ID, credits []
 // name's record is that person: of that identifier, or of no known one
 // while it credits this very title, the addon's credits the TMDB ones
 // replace. A name's record known as someone else stays: they are
-// namesakes.
-func (s *Service) creditedAs(ctx context.Context, title accounts.ID, credits []Person) ([]Person, error) {
+// namesakes. The second result lets saveCredits recognize an unchanged
+// cast. It is nil after any change of identifiers.
+func (s *Service) creditedAs(ctx context.Context, title accounts.ID, credits []Person) ([]Person, map[accounts.ID]record, error) {
+	if len(credits) == 0 {
+		return nil, nil, nil
+	}
 	byTMDB := s.tmdb.Enabled()
 	names := make([]accounts.ID, 0, len(credits))
 	for _, person := range credits {
 		names = append(names, PersonID(person.Name))
 	}
-	records, err := s.loadAll(ctx, names)
+	// Look for a dropped credit in the same snapshot as the names.
+	// Only check the title's credits if a name already has one: the
+	// refresh must write otherwise. One extra identifier is enough
+	// to rule out an unchanged cast, without loading its whole record.
+	records, err := s.loadRows(ctx, `WITH named AS (
+			SELECT id, key, data FROM items WHERE id = ANY($1::uuid[])
+		)
+		SELECT id, key, data FROM named
+		UNION ALL (SELECT id, key, jsonb_build_object('kind', kind) FROM items
+			WHERE EXISTS (SELECT FROM named WHERE data->'credits' ? $2)
+				AND kind = 'person' AND data->'credits' ? $2 AND NOT id = ANY($1::uuid[])
+			LIMIT 1)`, names, title.String())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	byName := make(map[accounts.ID]record, len(records))
 	for _, r := range records {
@@ -177,7 +216,7 @@ func (s *Service) creditedAs(ctx context.Context, title accounts.ID, credits []P
 			identity := r.identity()
 			if identity == person.TMDB || identity == "" && len(r.Credits[title.String()]) > 0 {
 				if err := s.mergePerson(ctx, name, person.TMDB); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				merged[name] = true
 			}
@@ -191,17 +230,20 @@ func (s *Service) creditedAs(ctx context.Context, title accounts.ID, credits []P
 		for _, person := range unnamed {
 			encoded, err := json.Marshal(record{Kind: KindPerson, Person: &Person{Name: person.Name}, SameAs: person.ID.String(), TMDBID: person.TMDB})
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			ids, keys, data = append(ids, PersonID(person.Name)), append(keys, personKey(person.Name)), append(data, string(encoded))
 		}
 		if _, err := s.db.Exec(ctx, `INSERT INTO items (id, key, kind, data)
 			SELECT id, key, 'person', data FROM unnest($1::uuid[], $2::text[], $3::jsonb[]) AS named(id, key, data) ORDER BY id
 			ON CONFLICT DO NOTHING`, ids, keys, data); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return credits, nil
+	if len(merged) > 0 || len(unnamed) > 0 {
+		byName = nil
+	}
+	return credits, byName, nil
 }
 
 // sameAs is the record a person kept by name became (SameAs), false for

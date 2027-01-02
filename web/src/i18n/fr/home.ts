@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.195.0':
+          'Après la lecture, les applis TV ont plus de temps pour retrouver les versions manquantes. Dans Versions, vous pouvez ouvrir la fiche exacte demandée par la TV. Polyfin actualise plus vite les distributions inchangées. Une liste Xtream invalide ne remplace plus vos chaînes.',
         '0.194.0':
           'Le même catalogue se recharge plus vite sur plusieurs appareils à la fois. Android TV reçoit la liste des versions dès l’ouverture. Si le lecteur passe de l’identifiant de l’épisode à celui du fichier, les sous-titres restent activés pour la suite de la série.',
         '0.193.0':
