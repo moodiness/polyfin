@@ -246,7 +246,7 @@ func (h *handler) runCheckAll(ctx context.Context, records []*checkRecord) {
 				}
 				h.checkAll.mark(record, checkChecking, "")
 				// The answer is recorded whatever it is (see stremio.CheckingAll).
-				_, _ = h.Health.Addons.Manifest(stremio.CheckingAll(ctx), record.manifestURL, record.confined)
+				_, _ = record.first.CheckManifest(stremio.CheckingAll(ctx), h.Health.Addons, record.confined)
 				h.checkAll.mark(record, checkChecked, "")
 			}
 		})

@@ -329,6 +329,13 @@ func readResource[T any](ctx context.Context, c *Client, manifestURL, target str
 		failure := failureOfStatus(response.StatusCode)
 		if waits {
 			failure = FailureRateLimited
+		} else if target == manifestURL && failure == "" {
+			// A missing title can mean no matches. A missing manifest
+			// or a response without a body cannot restore an addon.
+			failure = FailureInvalidResponse
+			if response.StatusCode == http.StatusNotFound {
+				failure = FailureHTTPError
+			}
 		}
 		answer := answered{status: httpStatus(response.StatusCode), wait: retryAfter(wait), waits: waits}
 		var refusal *answered
@@ -616,14 +623,17 @@ func (c *Client) Post(ctx context.Context, target string, header http.Header, bo
 // Manifest downloads and validates an addon manifest. confined restricts
 // the request to public addresses.
 func (c *Client) Manifest(ctx context.Context, manifestURL string, confined bool) (Manifest, error) {
-	body, err := c.get(ctx, manifestURL, manifestURL, confined, c.timeout)
+	return ReadManifest(ctx, c, manifestURL, confined, ParseManifest)
+}
+
+// ReadManifest counts the request as successful only after the caller
+// has validated the manifest in the addon's protocol.
+func ReadManifest[T any](ctx context.Context, c *Client, manifestURL string, confined bool, parse func([]byte) (T, error)) (T, error) {
+	value, err := readResource(ctx, c, manifestURL, manifestURL, confined, c.timeout, parse)
 	if errors.Is(err, ErrInvalidResponse) {
-		return Manifest{}, fmt.Errorf("%w: %v", ErrInvalidManifest, err)
+		return value, fmt.Errorf("%w: %v", ErrInvalidManifest, err)
 	}
-	if err != nil {
-		return Manifest{}, err
-	}
-	return ParseManifest(body)
+	return value, err
 }
 
 // maxImageBytes bounds artwork downloads.

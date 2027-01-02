@@ -230,6 +230,9 @@ During and after a playback:
 - **Seek-bar previews:** the scrubbing thumbnails Jellyfin apps get (see [Seek-bar previews](#seek-bar-previews)).
 - **Remembered audio and subtitles:** the track choices Polyfin remembers on a series or a movie, which the apps read and keep (see [Remembered audio and subtitles](#remembered-audio-and-subtitles)).
 - **Progress and stop.** By default, these reports keep the resume point. With `progress_persistence: client`, the dashboard still follows the session while the library keeps its previous resume point, play count and watched state. A start with `origin: tv` requires client progress. The origin never grants access to a file.
+  - A stop uses the last known position unless it includes a newer sequence and a valid position.
+  - When the server is busy (503), the app can retry the same progress or stop report after the delay in `Retry-After`.
+  - Once the server accepts a stop, a late track or quality change gets 409. Resume playback by starting a new session.
 - **Playbacks kept:** each user keeps their 16 most recent playbacks, and the server 1,024 in all. One more ends a stopped playback first, then the one unused the longest. A playback nobody used for a day is forgotten too. A playback no longer kept answers as unknown (404), and its resume point stays.
 - **What the app sends:** each list of containers or codecs holds up to 64 names of 64 bytes, and the identifiers of an attempt, a new plan and a stop, like the quality asked, 128 bytes. A request past that is refused (422).
 - **Marking:** a title played or unplayed.

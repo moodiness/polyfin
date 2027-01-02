@@ -779,7 +779,7 @@ func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if err != nil {
+		recordFailure := func(err error) error {
 			code := failureCode(err)
 			var after time.Duration
 			if limited, ok := errors.AsType[*RateLimitError](err); ok {
@@ -797,7 +797,10 @@ func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool
 				s.logger.Warn("An IPTV channel list could not be fetched", "source", addon.LogName(), "reason", code,
 					listFailureDetail(err), "retry", wait.Round(time.Second))
 			}
-			return nil, saveErr
+			return saveErr
+		}
+		if err != nil {
+			return nil, recordFailure(err)
 		}
 		// A provider may answer after the source has been edited. Lock
 		// in the same order as Update and keep the new account's list.
@@ -812,6 +815,11 @@ func (s *Service) refresh(ctx context.Context, addon addons.Addon, confined bool
 			}
 			return s.reconcile(ctx, tx, addon.ID, at)
 		})
+		// A list rejected on import has rolled back. Give that source
+		// the usual retry without interrupting the rest of RefreshDue.
+		if errors.Is(err, ErrInvalidList) {
+			return nil, recordFailure(err)
+		}
 		if err == nil && current {
 			s.analyzeTitles(ctx)
 			s.lineupChanged(ctx, addon.ID)

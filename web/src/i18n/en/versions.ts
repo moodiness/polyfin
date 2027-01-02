@@ -24,6 +24,9 @@ const versions = {
     asUserHelp:
       'Versions depend on the user: their own addons, torrents, quality group, version filters and audio language.',
     you: (name: string) => `${name} (you)`,
+    recentTV: 'Recent titles on TV',
+    noRecentTV:
+      'No recent TV responses for this account. Open a movie or episode in Moonfin or Jellyfin for Android TV, then check again.',
     find: 'Find a title',
     search: 'Movie or series',
     searchHelp: 'Searches the libraries this user sees. A series lists its episodes.',
@@ -90,7 +93,8 @@ const versions = {
       unknown: 'Not checked',
       sent: (count: number) =>
         `Polyfin last sent this app ${count} ${count === 1 ? 'version' : 'versions'}`,
-      noResponse: 'No recent list sent to this app.',
+      noResponse:
+        'No recent response for this app and title. Under Versions, select the viewer and use Recent titles on TV to open the exact copy.',
       counter: 'Version counter on TV',
       visible: 'Versions visible in the TV menu',
       remembered: 'Saved choice in the TV menu',

@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -113,7 +112,7 @@ type discoverJSON struct {
 	FriendlyName string
 	ModelNumber  string
 	DeviceID     string
-	TunerCount   int
+	TunerCount   int32
 	BaseURL      string
 }
 
@@ -162,7 +161,7 @@ func describeTuner(ctx context.Context, client *stremio.Client, base string, con
 		return Tuner{}, ErrInvalidList
 	}
 	return Tuner{DeviceID: strings.ToUpper(strings.TrimSpace(d.DeviceID)), FriendlyName: strings.TrimSpace(d.FriendlyName),
-		ModelNumber: strings.TrimSpace(d.ModelNumber), TunerCount: max(d.TunerCount, 0), BaseURL: base}, nil
+		ModelNumber: strings.TrimSpace(d.ModelNumber), TunerCount: max(int(d.TunerCount), 0), BaseURL: base}, nil
 }
 
 // fetchTuner reads a tuner's description and line-up: its channels with
@@ -192,8 +191,8 @@ func fetchTuner(ctx context.Context, client requester, base string, confined boo
 		}
 		seen[number] = true
 		major, _, _ := strings.Cut(number, ".")
-		n, _ := strconv.Atoi(major)
-		d.entries = append(d.entries, Entry{ID: number, Name: cmp.Or(strings.TrimSpace(c.GuideName), number), Number: max(n, 0),
+		n, _ := channelNumber(major)
+		d.entries = append(d.entries, Entry{ID: number, Name: cmp.Or(strings.TrimSpace(c.GuideName), number), Number: n,
 			GuideNumber: number, URL: c.URL, Favorite: bool(c.Favorite)})
 	}
 	return d, nil

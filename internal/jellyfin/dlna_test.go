@@ -756,6 +756,17 @@ func TestDLNAPlaysCountTheBytesSent(t *testing.T) {
 	if threshold := size * 5 / 100; threshold <= 2100 || threshold >= 4201 {
 		t.Fatalf("the file has %d bytes", size)
 	}
+	// A player probing past the end receives a text error. Those
+	// bytes do not belong to the movie.
+	response, body := fetch(t, address, map[string]string{"Range": "bytes=" + strconv.Itoa(size) + "-"})
+	if response.StatusCode != http.StatusRequestedRangeNotSatisfiable || len(body) == 0 {
+		t.Fatalf("out-of-range probe: %d, %d bytes", response.StatusCode, len(body))
+	}
+	for _, play := range s.testServer.handler.dlna.all() {
+		if got := play.sent.total(); got != 0 {
+			t.Errorf("the error counted as %d bytes of the movie", got)
+		}
+	}
 	for _, r := range []string{"bytes=0-0", "bytes=" + strconv.Itoa(size-100) + "-", "bytes=-100", "bytes=0-1999", "bytes=0-1999"} {
 		if response, _ := fetch(t, address, map[string]string{"Range": r}); response.StatusCode != http.StatusPartialContent {
 			t.Fatalf("%s: %d", r, response.StatusCode)

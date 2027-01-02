@@ -241,6 +241,20 @@ func (c *Cache[K, V]) Bytes() int {
 	return c.bytes
 }
 
+// Newest visits live entries in storage order, newest first. It does not
+// change their age or eviction order. The visitor runs under the lock
+// and must not use the cache or block.
+func (c *Cache[K, V]) Newest(visit func(K, V) bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now, ttl := c.now(), c.lifetime()
+	for e := c.root.links[byAge].next; e != &c.root; e = e.links[byAge].next {
+		if now.Sub(e.stored) > ttl || !visit(e.key, e.value) {
+			break
+		}
+	}
+}
+
 // Get returns the value of key, if it is still kept, and renews its age
 // in a sliding cache (see Sliding).
 func (c *Cache[K, V]) Get(key K) (V, bool) {

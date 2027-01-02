@@ -8,8 +8,32 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/moodiness/polyfin/internal/accounts"
 	"github.com/moodiness/polyfin/internal/plays"
 )
+
+// A seek past the played threshold cannot mark a movie played if the
+// conversion never sent the device any of it.
+func TestFailedDLNASeekDoesNotMarkTheMoviePlayed(t *testing.T) {
+	t.Parallel()
+	p := playingOn(t, newServerConverting(t, 10, "ffprobe-not-installed", "ffmpeg-not-installed", nil))
+	p.remuxable(t)
+	s := shareOverDLNA(t, p.testServer)
+	s.playbackSetup = p
+	s.setting(t, func(settings *accounts.Settings) { settings.DLNAMarkPlayed = true })
+	s.browse(t, "0", "BrowseDirectChildren", 0, 0)
+	s.show(t, s.user)
+	_, address := s.movieRes(t)
+	response, data := fetch(t, address, map[string]string{"TimeSeekRange.dlna.org": "npt=13.000-"})
+	if response.StatusCode != http.StatusBadGateway || len(data) != 0 {
+		t.Errorf("failed conversion: %d, %d bytes", response.StatusCode, len(data))
+	}
+	var movie BaseItemDto
+	s.get(t, "/Users/"+s.user.ID.String()+"/Items/"+s.movie, s.token, &movie)
+	if movie.UserData.Played {
+		t.Error("movie marked played on a failed seek")
+	}
+}
 
 // A DLNA device's converted playback is followed as a conversion, of what
 // the decision converts: the history names it, where it had no method.

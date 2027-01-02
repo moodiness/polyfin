@@ -1119,7 +1119,7 @@ func (h *handler) checkAddon(w http.ResponseWriter, r *http.Request) {
 	// The request reaches what the addon's own requests may (see
 	// addons.Addon.Confined). The answer is recorded whatever it is, as
 	// made by hand: a failure is told at once (see addonFailing).
-	_, _ = h.Health.Addons.Manifest(stremio.ByHand(r.Context()), found.ManifestURL, found.Confined(owner.Member))
+	_, _ = found.CheckManifest(stremio.ByHand(r.Context()), h.Health.Addons, found.Confined(owner.Member))
 	writeJSON(w, http.StatusOK, h.addonHealth(*found, owner))
 }
 

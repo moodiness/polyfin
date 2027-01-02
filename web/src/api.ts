@@ -4600,6 +4600,15 @@ export type TitleVersions = {
 
 const asUser = (user: string) => (user === '' ? '' : `?${new URLSearchParams({ user })}`)
 
+/** The exact titles this viewer opened in a supported TV app, including separate copies. */
+export const fetchRecentTVTitles = (user: string, signal?: AbortSignal) =>
+  request<{ item: AccountTitle; app: string; at: string; versions: number; withTracks: number }[]>(
+    'GET',
+    `/titles/recent-tv${asUser(user)}`,
+    undefined,
+    signal,
+  )
+
 /** Movies and series a user sees, for Content › Versions; the administrator signed in when user is empty. */
 export const searchVersionTitles = (user: string, term: string, signal?: AbortSignal) =>
   request<AccountTitle[]>(
@@ -8406,6 +8415,7 @@ export const queryKeys = {
   userStremioLinks: (id: string) => ['users', id, 'stremio-links'] as const,
   userAppPasswords: (id: string) => ['users', id, 'app-passwords'] as const,
   versionTitles: (user: string, term: string) => ['version-titles', user, term] as const,
+  recentTVTitles: (user: string) => ['recent-tv-titles', user] as const,
   versionTitle: (user: string, id: string) => ['version-title', user, id] as const,
   versionEpisodes: (user: string, seriesId: string) =>
     ['version-episodes', user, seriesId] as const,

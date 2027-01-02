@@ -22,6 +22,7 @@ type served struct {
 	base, url string
 	catalogs  atomic.Pointer[[]stremio.Catalog]
 	failing   atomic.Bool
+	invalid   atomic.Bool
 	eclipse   atomic.Bool
 	hits      atomic.Int32
 }
@@ -35,6 +36,8 @@ func serve(t *testing.T, catalogs ...stremio.Catalog) *served {
 		switch {
 		case s.failing.Load():
 			http.Error(w, "down for a moment", http.StatusInternalServerError)
+		case s.invalid.Load():
+			_, _ = w.Write([]byte(`{"error":"unavailable"}`))
 		case s.eclipse.Load():
 			_, _ = w.Write([]byte(`{"id":"music","name":"Music","version":"1.0.0","resources":["search","stream"],"types":["track"]}`))
 		default:
@@ -232,12 +235,18 @@ func TestRefreshSourcesLeavesAFailingAddon(t *testing.T) {
 	other.set()
 	other.eclipse.Store(true)
 	next.set(movies("c", "d")...)
+	if _, err := before[1].CheckManifest(stremio.ByHand(ctx), store.client, false); !errors.Is(err, ErrKindChanged) {
+		t.Errorf("Check of an addon answering as another kind: %v", err)
+	}
 	if _, _, err := store.Refresh(ctx, Shared(), ids[1], false); !errors.Is(err, ErrKindChanged) {
 		t.Fatalf("Refresh of an addon answering as another kind: %v", err)
 	}
 
 	if done := refreshAll(t, store, users, true); done != (SourcesRefreshed{Refreshed: 1, Failed: 2}) {
 		t.Errorf("run: %+v", done)
+	}
+	if h, _ := store.client.Health(other.url, false); h.Failure != stremio.FailureInvalidResponse || !h.CheckFailed || h.FailuresInRow != 3 {
+		t.Errorf("wrong kind: failure %q, check failed %v, failures in a row %d", h.Failure, h.CheckFailed, h.FailuresInRow)
 	}
 	for i, id := range ids[:2] {
 		after, err := store.Find(ctx, id)
@@ -253,6 +262,49 @@ func TestRefreshSourcesLeavesAFailingAddon(t *testing.T) {
 	}
 	if got := enabled(t, store, Shared()); !slices.Equal(got, []string{"a", "b", "c"}) {
 		t.Errorf("libraries: %v", got)
+	}
+}
+
+// An HTTP 200 error document must not clear an outage or make a missing
+// configure hint permanent. A valid manifest restores the source.
+func TestManifestRecoveryRequiresAReadableManifest(t *testing.T) {
+	t.Parallel()
+	store, users := newStore(t)
+	source := serve(t, movies("a")...)
+	installed, err := store.Install(t.Context(), Shared(), source.url, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.failing.Store(true)
+	if got := refreshAll(t, store, users, true); got.Failed != 1 {
+		t.Fatalf("outage: %+v", got)
+	}
+	source.failing.Store(false)
+	source.invalid.Store(true)
+	if got := refreshAll(t, store, users, true); got.Failed != 1 {
+		t.Fatalf("invalid manifest: %+v", got)
+	}
+	if _, err := store.ReadHint(t.Context(), installed, false); !errors.Is(err, stremio.ErrInvalidManifest) {
+		t.Errorf("reading the configure hint: %v", err)
+	}
+	h, _ := store.client.Health(source.url, false)
+	if h.Requests != 4 || h.FailuresInRow != 3 || h.Failure != stremio.FailureInvalidResponse {
+		t.Errorf("after an outage and two invalid answers: %+v", h)
+	}
+	if got := catalogIDs(t, store, installed.ID); !slices.Equal(got, []string{"a"}) {
+		t.Fatalf("catalogs after an invalid answer: %q", got)
+	}
+	source.invalid.Store(false)
+	source.set(movies("a", "b")...)
+	if got := refreshAll(t, store, users, true); got.Refreshed != 1 {
+		t.Fatalf("recovered: %+v", got)
+	}
+	h, _ = store.client.Health(source.url, false)
+	if h.Requests != 5 || h.Failures != 3 || h.Failure != "" || h.FailuresInRow != 0 || len(h.RequestFailures) != 0 {
+		t.Errorf("after recovery: %+v", h)
+	}
+	if got := catalogIDs(t, store, installed.ID); !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("catalogs after recovery: %q", got)
 	}
 }
 

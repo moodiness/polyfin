@@ -177,8 +177,8 @@ Devices never send `X-Forwarded-For`, `X-Real-IP` or `Forwarded`.
 
   | Played as | What counts |
   |---|---|
-  | A file sent as it is | The share of the file's bytes sent to the device during the playback, wherever they are in the file, each counted once |
-  | A conversion | The time asked, plus the time streamed |
+  | A file sent as it is | Each byte of the file sent during playback counts once, even if the device reads it again. Error responses contribute nothing. |
+  | A conversion | The requested start time plus the time streamed since the first bytes went out. A failed seek that sends no media leaves the played mark unchanged. |
 
   - Reading the end of a file, as TVs do to find its index, therefore counts for those bytes only.
   - Played marks then reach the user's tracking services, as other marks do.

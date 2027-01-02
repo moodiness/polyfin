@@ -594,6 +594,17 @@ async function main() {
   })
   log('Seeding the demo')
   const seeded = await seed(stage)
+  const viewer = seeded.users[members[0].name]
+  steps.push({
+    name: 'open the TV viewer’s recent titles',
+    url: `/versions?user=${viewer}`,
+    widths: [390],
+    async act(page) {
+      await page.locator('main details > summary').click()
+      const link = `main details[open] a[href$="/versions/${seeded.title}?user=${viewer}"]`
+      await page.waitForSelector(link, { visible: true, timeout: 5000 })
+    },
+  })
   // The dock saves across sections. A name already in use must take the administrator
   // back to the hidden input, without changing either record in the shared demo.
   for (const [kind, id, section, taken] of [

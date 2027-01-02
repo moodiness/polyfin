@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"image/jpeg"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -705,17 +706,50 @@ func (h *Handler) playVideo(w http.ResponseWriter, r *http.Request, play dlna.Pl
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	began := h.now()
-	position := func() time.Duration { return start + h.now().Sub(began) }
-	stop := h.reportWhile(r.Context(), current, position)
-	err = h.Playback.Progressive(playback.ForUser(r.Context(), play.User.ID), remux.remux, start, w)
-	stop()
-	h.reachedDLNA(r.Context(), current, position())
+	out := h.dlnaConversion(r.Context(), current, start, w)
+	err = h.Playback.Progressive(playback.ForUser(r.Context(), play.User.ID), remux.remux, start, out)
+	out.finish(w, err)
+	if err != nil && r.Context().Err() == nil && !errors.Is(err, hls.ErrStopped) && !errors.Is(err, hls.ErrBusy) {
+		h.Logger.Warn("A player's conversion failed", "app", app.name, "addon", chosen.version.AddonLog, "error", err)
+	}
+}
+
+// Count the requested seek and elapsed playback time only once the
+// player receives the first bytes of the conversion.
+type dlnaConversion struct {
+	w     io.Writer
+	start func() func()
+	stop  func()
+}
+
+func (h *Handler) dlnaConversion(ctx context.Context, current *dlnaPlay, start time.Duration, w io.Writer) *dlnaConversion {
+	return &dlnaConversion{w: w, start: func() func() {
+		began := h.now()
+		position := func() time.Duration { return start + h.now().Sub(began) }
+		stop := h.reportWhile(ctx, current, position)
+		return func() {
+			stop()
+			h.reachedDLNA(ctx, current, position())
+		}
+	}}
+}
+
+func (c *dlnaConversion) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	if n > 0 && c.stop == nil {
+		c.stop = c.start()
+	}
+	return n, err
+}
+
+func (c *dlnaConversion) finish(w http.ResponseWriter, err error) {
 	switch {
+	case c.stop != nil:
+		c.stop()
 	case errors.Is(err, hls.ErrBusy):
 		w.WriteHeader(http.StatusServiceUnavailable)
-	case err != nil && r.Context().Err() == nil && !errors.Is(err, hls.ErrStopped):
-		h.Logger.Warn("A player's conversion failed", "app", app.name, "addon", chosen.version.AddonLog, "error", err)
+	default:
+		w.WriteHeader(http.StatusBadGateway)
 	}
 }
 
@@ -809,13 +843,13 @@ type sentCounter struct {
 	play  *dlnaPlay
 	// offset is where the next byte written is in the file, once the
 	// header is written.
-	offset      int64
-	wroteHeader bool
+	offset int64
+	status int
 }
 
 func (c *sentCounter) WriteHeader(status int) {
-	if !c.wroteHeader {
-		c.wroteHeader = true
+	if c.status == 0 {
+		c.status = status
 		if status == http.StatusPartialContent {
 			c.offset = contentRangeStart(c.Header().Get("Content-Range"))
 		}
@@ -827,10 +861,13 @@ func (c *sentCounter) Write(p []byte) (int, error) {
 	if err := c.ctx.Err(); err != nil {
 		return 0, err
 	}
-	if !c.wroteHeader {
+	if c.status == 0 {
 		c.WriteHeader(http.StatusOK)
 	}
 	n, err := c.ResponseWriter.Write(p)
+	if c.status != http.StatusOK && c.status != http.StatusPartialContent {
+		return n, err
+	}
 	c.plays.mu.Lock()
 	c.play.sent = c.play.sent.add(c.offset, c.offset+int64(n))
 	c.plays.mu.Unlock()
@@ -912,13 +949,12 @@ func (h *Handler) playDLNASong(w http.ResponseWriter, r *http.Request, play dlna
 		return
 	}
 	target := &playback.AudioTarget{Codec: "mp3", Bitrate: 192_000, Channels: 2}
-	began := h.now()
-	err = h.Playback.ConvertAudio(playback.ForUser(ctx, play.User.ID), play.User.ID, version, target, "mp3", play.Start, stallBounded(w))
-	h.reachedDLNA(ctx, current, play.Start+h.now().Sub(began))
+	out := h.dlnaConversion(ctx, current, play.Start, stallBounded(w))
+	err = h.Playback.ConvertAudio(playback.ForUser(ctx, play.User.ID), play.User.ID, version, target, "mp3", play.Start, out)
+	out.finish(w, err)
 	switch {
 	case errors.Is(err, hls.ErrBusy):
 		h.Logger.Info("A DLNA device's song was refused: the server converts as many tracks as it may")
-		w.WriteHeader(http.StatusServiceUnavailable)
 	case err != nil && ctx.Err() == nil:
 		h.Logger.Warn("A DLNA device's song could not be converted", "error", err)
 	}

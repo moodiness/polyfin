@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -228,6 +229,12 @@ type sample struct {
 	Sequence int64   `json:"sequence"`
 	Position float64 `json:"position"`
 	IsPaused bool    `json:"is_paused"`
+}
+
+// Position reports travel as ticks and the playback store reads them as
+// a time.Duration. Leave room for both conversions.
+func validPosition(seconds float64) bool {
+	return seconds >= 0 && seconds < time.Duration(math.MaxInt64).Seconds()
 }
 
 const (
@@ -1014,10 +1021,10 @@ func subtitleRefused() decision {
 	return unavailable("subtitle_codec_unsupported", "This subtitle's format cannot be shown.", false)
 }
 
-// report tells the Jellyfin API of the session's playback, as a Jellyfin
-// app reports its own. The dashboard follows even a play whose position
-// the app keeps itself.
-func (s *Server) report(r *http.Request, found *session, path string, position float64, paused bool) error {
+// report tells the Jellyfin API of the session's playback. On refusal it
+// answers the app and leaves the sample or stop available for a retry.
+// The dashboard follows even a play whose position the app keeps itself.
+func (s *Server) report(w http.ResponseWriter, r *http.Request, found *session, path string, position float64, paused bool) bool {
 	if found.clientProgress {
 		r = r.WithContext(playback.WithClientProgress(r.Context()))
 	}
@@ -1031,8 +1038,16 @@ func (s *Server) report(r *http.Request, found *session, path string, position f
 	} else {
 		body["SubtitleStreamIndex"] = -1
 	}
-	_, err := s.callAs(r, found.device, found.token, http.MethodPost, path, body, nil)
-	return err
+	a, err := s.callAs(r, found.device, found.token, http.MethodPost, path, body, nil)
+	if err != nil {
+		s.internalError(w, r, err)
+		return false
+	}
+	if !a.ok() {
+		s.jellyfinRefusal(w, r, a)
+		return false
+	}
+	return true
 }
 
 // startPlayback starts a playback of a file for the client the body
@@ -1082,7 +1097,7 @@ func (s *Server) startPlayback(w http.ResponseWriter, r *http.Request, v viewer)
 			bitrateKbps: bitrateOf(body.BandwidthCapKbps, body.BandwidthEstimate), renditions: negotiated(body.ClientFeatures),
 			audio:    trackPlace(body.AudioTrackID, body.AudioTrackIndex, "audio"),
 			subtitle: trackPlace(body.SubtitleTrackID, body.SubtitleTrackIndex, "subtitle")}}}
-	if body.StartPosition != nil && *body.StartPosition > 0 {
+	if body.StartPosition != nil && validPosition(*body.StartPosition) {
 		found.position = *body.StartPosition
 	}
 	d, err := s.plan(r, found)
@@ -1091,8 +1106,8 @@ func (s *Server) startPlayback(w http.ResponseWriter, r *http.Request, v viewer)
 		return
 	}
 	if d.Plan != nil {
-		if err := s.report(r, found, "/Sessions/Playing", found.position, false); err != nil {
-			s.internalError(w, r, err)
+		if !s.report(w, r, found, "/Sessions/Playing", found.position, false) {
+			s.stopPlaySession(r, found, found.playSession)
 			return
 		}
 		for _, other := range s.sessions.add(found) {
@@ -1195,6 +1210,9 @@ func (s *Server) replan(w http.ResponseWriter, r *http.Request, v viewer) {
 	case body.PlaybackAttemptID != found.attempt:
 		problem(w, http.StatusConflict, "conflict", "This playback attempt is not the session's.")
 		return
+	case found.stopID != "":
+		problem(w, http.StatusConflict, "conflict", "This playback stopped.")
+		return
 	}
 	if previous, ok := found.replans[body.ReplanRequestID]; ok {
 		writeRaw(w, http.StatusOK, previous)
@@ -1204,7 +1222,9 @@ func (s *Server) replan(w http.ResponseWriter, r *http.Request, v viewer) {
 	// once a plan plays: a failed or refused replan changes nothing.
 	saved := found.playState
 	previous := found.playSession
-	found.position = body.PositionSeconds
+	if validPosition(body.PositionSeconds) {
+		found.position = body.PositionSeconds
+	}
 	c := &found.choice
 	c.client = clientOf(body.Capabilities, body.Context)
 	c.quality, c.bitrateKbps = body.QualityPreference, bitrateOf(body.BandwidthCapKbps, body.BandwidthEstimate)
@@ -1323,8 +1343,12 @@ func (s *Server) progress(w http.ResponseWriter, r *http.Request, v viewer) {
 	if !decode(w, r, &body) {
 		return
 	}
-	if body.Sequence < 1 || body.Position < 0 {
-		validationProblem(w, "body.sequence", "out_of_range", "A sample has a sequence of 1 or more and a position of 0 or more.")
+	if body.Sequence < 1 {
+		validationProblem(w, "body.sequence", "out_of_range", "A sample has a sequence of 1 or more.")
+		return
+	}
+	if !validPosition(body.Position) {
+		validationProblem(w, "body.position", "out_of_range", "The position is outside the playback clock's range.")
 		return
 	}
 	found, done, ok := s.sessions.get(r.PathValue("session"), v.user.ID, s.options.now())
@@ -1348,8 +1372,7 @@ func (s *Server) progress(w http.ResponseWriter, r *http.Request, v viewer) {
 		writeJSON(w, http.StatusOK, mutation{Outcome: "stale_sample", Accepted: &found.sample})
 		return
 	}
-	if err := s.report(r, found, "/Sessions/Playing/Progress", body.Position, body.IsPaused); err != nil {
-		s.internalError(w, r, err)
+	if !s.report(w, r, found, "/Sessions/Playing/Progress", body.Position, body.IsPaused) {
 		return
 	}
 	found.sequence, found.sample, found.position = body.Sequence, received, body.Position
@@ -1395,18 +1418,19 @@ func (s *Server) stop(w http.ResponseWriter, r *http.Request, v viewer) {
 	position := found.position
 	// A position goes with a sample newer than the last applied; without a
 	// sequence, it cannot be told newer, and the last sample stands.
-	if body.Position != nil && body.Sequence != nil && *body.Sequence > found.sequence {
+	if body.Position != nil && body.Sequence != nil && *body.Sequence > found.sequence && validPosition(*body.Position) {
 		position = *body.Position
 	}
-	if err := s.report(r, found, "/Sessions/Playing/Stopped", position, false); err != nil {
-		s.internalError(w, r, err)
+	if !s.report(w, r, found, "/Sessions/Playing/Stopped", position, false) {
 		return
 	}
-	found.stopID, found.position = body.StopID, position
+	// Keep the receipt for retries. Late replans are rejected, so the
+	// media, playback credentials and cached decisions can go now.
+	found.stopID = body.StopID
+	found.token = ""
+	found.playState = playState{position: position}
+	found.replans, found.replanOrder, found.replanSize = nil, nil, 0
 	found.stopped.Store(true)
-	// The stop is kept a while, for a replay: the media are no longer
-	// served.
-	found.stream, found.subtitles = "", nil
 	writeJSON(w, http.StatusOK, mutation{Outcome: "stopped", StopID: body.StopID})
 }
 

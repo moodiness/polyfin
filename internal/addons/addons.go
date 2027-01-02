@@ -768,23 +768,18 @@ func (s *Store) HintsUnread(ctx context.Context) ([]Unread, error) {
 	})
 }
 
-// ReadHint downloads the manifest of addon and reads its configure hint
-// alone: nothing else of the manifest is kept. confined keeps the request
-// on public addresses (see stremio.Client).
+// CheckManifest checks the installed addon's manifest without saving it.
+// Music addons have their own format, including numeric versions.
+func (a Addon) CheckManifest(ctx context.Context, client *stremio.Client, confined bool) (stremio.Manifest, error) {
+	f, err := readManifest(ctx, client, a.ManifestURL, a.Kind, false, confined)
+	return f.manifest, err
+}
+
+// ReadHint reads only the configure hint from a valid manifest. An error
+// document must leave the hint unread so the next start tries again.
 func (s *Store) ReadHint(ctx context.Context, addon Addon, confined bool) (bool, error) {
-	body, err := s.client.Fetch(ctx, addon.ManifestURL, addon.ManifestURL, confined)
-	if err != nil {
-		return false, err
-	}
-	var manifest struct {
-		BehaviorHints struct {
-			Configurable bool `json:"configurable"`
-		} `json:"behaviorHints"`
-	}
-	if err := json.Unmarshal(body, &manifest); err != nil {
-		return false, fmt.Errorf("%w: %v", stremio.ErrInvalidManifest, err)
-	}
-	return manifest.BehaviorHints.Configurable, nil
+	manifest, err := addon.CheckManifest(ctx, s.client, confined)
+	return manifest.BehaviorHints.Configurable, err
 }
 
 // SetHint stores the configure hint read of the addon id's manifest, and
@@ -883,7 +878,7 @@ type fetched struct {
 // local network or on the internet, which the manifest fetched then
 // tells, known being what was told of it before (see Locate): only an
 // answer that is a manifest tells it.
-func (s *Store) fetch(ctx context.Context, rawURL string, confined bool, known Network) (fetched, error) {
+func (s *Store) fetch(ctx context.Context, rawURL string, confined bool, known Network, kind string) (fetched, error) {
 	manifestURL, err := stremio.NormalizeManifestURL(rawURL)
 	based := false
 	if errors.Is(err, stremio.ErrInvalidManifestURL) {
@@ -899,25 +894,28 @@ func (s *Store) fetch(ctx context.Context, rawURL string, confined bool, known N
 		readCtx = stremio.Locating(ctx)
 	}
 	f, network, err := Locate(ctx, manifestURL, confined, known, func(confined bool) (fetched, error) {
-		return s.read(readCtx, manifestURL, based, confined)
+		return readManifest(readCtx, s.client, manifestURL, kind, based, confined)
 	})
 	f.network = network
 	return f, err
 }
 
-// read downloads the manifest at manifestURL, confined to public
-// addresses or else from local addresses only (see stremio.Client), based
-// telling an address given as an Eclipse addon's base address.
-func (s *Store) read(ctx context.Context, manifestURL string, based, confined bool) (fetched, error) {
-	body, err := s.client.Fetch(ctx, manifestURL, manifestURL, confined)
-	switch {
-	case errors.Is(err, stremio.ErrNotFound):
-		return fetched{}, fmt.Errorf("%w: HTTP 404", stremio.ErrUnreachable)
-	case errors.Is(err, stremio.ErrInvalidResponse):
-		return fetched{}, fmt.Errorf("%w: %v", stremio.ErrInvalidManifest, err)
-	case err != nil:
-		return fetched{}, err
-	}
+// A manifest may satisfy both decoders. Use the same detection on a
+// health check and a refresh, and compare the result with the installed
+// kind before counting the request as a success. Only installs omit it.
+func readManifest(ctx context.Context, client *stremio.Client, manifestURL, kind string, based, confined bool) (fetched, error) {
+	return stremio.ReadManifest(ctx, client, manifestURL, confined, func(body []byte) (fetched, error) {
+		f, err := parseManifest(manifestURL, based, body)
+		if err == nil && kind != "" && f.kind != kind {
+			return fetched{}, ErrKindChanged
+		}
+		return f, err
+	})
+}
+
+// parseManifest identifies the addon by its manifest. Only an Eclipse
+// addon may be installed by its base address (based).
+func parseManifest(manifestURL string, based bool, body []byte) (fetched, error) {
 	if eclipse.Detect(body) {
 		music, err := eclipse.ParseManifest(body)
 		if err != nil {
@@ -927,7 +925,6 @@ func (s *Store) read(ctx context.Context, manifestURL string, based, confined bo
 		return fetched{url: manifestURL, kind: KindEclipse, encoded: encoded, manifest: music.Stremio()}, err
 	}
 	if based {
-		// Only Eclipse addons are installed by their base address.
 		return fetched{}, stremio.ErrInvalidManifestURL
 	}
 	manifest, err := stremio.ParseManifest(body)
@@ -977,7 +974,7 @@ func (s *Store) InstallFor(ctx context.Context, scope Scope, rawURL string, conf
 		return Addon{}, ErrInvalidUsedBy
 	}
 	defer s.changed()
-	f, err := s.fetch(ctx, rawURL, confined, "")
+	f, err := s.fetch(ctx, rawURL, confined, "", "")
 	if err != nil {
 		return Addon{}, err
 	}
@@ -1484,12 +1481,9 @@ func (s *Store) Replace(ctx context.Context, scope Scope, id accounts.ID, rawURL
 	} else if !addon.Stremio() && !addon.Eclipse() {
 		return Addon{}, CatalogChanges{}, ErrNotStremio
 	}
-	f, err := s.fetch(ctx, rawURL, confined, "")
+	f, err := s.fetch(ctx, rawURL, confined, "", addon.Kind)
 	if err != nil {
 		return Addon{}, CatalogChanges{}, err
-	}
-	if f.kind != addon.Kind {
-		return Addon{}, CatalogChanges{}, ErrKindChanged
 	}
 	return s.store(ctx, scope, id, f, nil, 0)
 }
@@ -1523,12 +1517,9 @@ func (s *Store) refresh(ctx context.Context, scope Scope, addon Addon, confined 
 	if !addon.Stremio() && !addon.Eclipse() {
 		return Addon{}, CatalogChanges{}, ErrNotStremio
 	}
-	f, err := s.fetch(ctx, addon.ManifestURL, confined, addon.Network)
+	f, err := s.fetch(ctx, addon.ManifestURL, confined, addon.Network, addon.Kind)
 	if err != nil {
 		return Addon{}, CatalogChanges{}, err
-	}
-	if f.kind != addon.Kind {
-		return Addon{}, CatalogChanges{}, ErrKindChanged
 	}
 	return s.store(ctx, scope, addon.ID, f, &addon, confirmAfter)
 }

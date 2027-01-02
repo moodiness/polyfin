@@ -35,6 +35,59 @@ const (
 	StepGroup = "group"
 )
 
+// TVTitle pairs the exact item a TV opened with its latest details reply.
+type TVTitle struct {
+	Item library.Item
+	Menu VersionMenu
+}
+
+// RecentTVTitles lets an administrator open the same movie or episode
+// without relying on search, which can group several copies by name or
+// provider ID. Recheck access after taking a snapshot of the menu cache.
+func (h *Handler) RecentTVTitles(ctx context.Context, user accounts.User) ([]TVTitle, error) {
+	var ids []accounts.ID
+	menus := make(map[accounts.ID]*VersionMenu)
+	cutoff := time.Now().Add(-menuLife)
+	for key, history := range h.menus.Newest {
+		if key.user != user.ID || len(history.recent) == 0 || history.recent[0].At.Before(cutoff) {
+			continue
+		}
+		ids = append(ids, key.title)
+		menus[key.title] = &history.recent[0]
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	// A later PlaybackInfo can update the cache after another title opened.
+	slices.SortStableFunc(ids, func(a, b accounts.ID) int { return menus[b].At.Compare(menus[a].At) })
+	ctx = library.PerRequest(ctx)
+	hidden, err := h.Library.HiddenTitles(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	// Usually one read suffices. Look further only when titles have
+	// since disappeared, been hidden or become inaccessible.
+	const limit = 5
+	var result []TVTitle
+	for size := limit; len(ids) > 0; size *= 2 {
+		n := min(size, len(ids))
+		items, err := h.Library.ItemsOf(ctx, user, ids[:n], []library.Kind{library.KindMovie, library.KindEpisode})
+		if err != nil {
+			return nil, err
+		}
+		ids = ids[n:]
+		for _, item := range items {
+			if !hidden.Hides(item) {
+				result = append(result, TVTitle{item, *menus[item.ID]})
+				if len(result) == limit {
+					return result, nil
+				}
+			}
+		}
+	}
+	return result, nil
+}
+
 // VersionsExplanation explains a title's versions for a user.
 type VersionsExplanation struct {
 	Preview *PlaybackPreview

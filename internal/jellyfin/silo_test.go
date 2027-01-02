@@ -852,8 +852,9 @@ func TestSiloAppsPlayAMovieAsItIs(t *testing.T) {
 	token, profile := a.signIn(t, "member")
 	installation := a.installation(t, token, profile)
 	file := a.fileOf(t, p.movie, token, profile, 1)
-	d := a.start(t, token, profile, siloStart(file, profile, installation, []string{"mp4"}, []string{"h264"}, []string{"aac"},
-		map[string]any{"subtitle_track_index": 0}))
+	start := siloStart(file, profile, installation, []string{"mp4"}, []string{"h264"}, []string{"aac"},
+		map[string]any{"subtitle_track_index": 0})
+	d := a.start(t, token, profile, start)
 	if d.Outcome != "playable" || d.Plan == nil || d.SessionID == "" || !slices.Contains(d.ServerFeatures, "neutral_playback_v3_contract_v1") {
 		t.Fatalf("decision: %+v", d)
 	}
@@ -910,6 +911,15 @@ func TestSiloAppsPlayAMovieAsItIs(t *testing.T) {
 	}
 	if status, got := stop(); status != http.StatusOK || got != "stopped stop-1" {
 		t.Errorf("stop: %d %s", status, got)
+	}
+	// A track change sent before the stop can arrive after it. It must
+	// not reopen the file or move the resume point.
+	replan := map[string]any{"installation_id": installation, "playback_attempt_id": start["playback_attempt_id"], "replan_request_id": "late",
+		"operation": "track_change", "quality_preference": "auto", "position_seconds": 300, "selected_tracks": map[string]any{},
+		"client_capabilities": start["client_capabilities"], "client_playback_context": start["client_playback_context"]}
+	status, data := a.do(t, http.MethodPost, "/api/v2/playback/"+d.SessionID+"/replan", token, profile, replan)
+	if status != http.StatusConflict || problemCode(data) != "conflict" {
+		t.Errorf("late replan: %d %q", status, problemCode(data))
 	}
 	if status, got := stop(); status != http.StatusOK || got != "replayed stop-1" {
 		t.Errorf("the same stop again: %d %s", status, got)

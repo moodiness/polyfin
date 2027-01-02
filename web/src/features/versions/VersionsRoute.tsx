@@ -1,7 +1,15 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { fetchVersionBlocks, queryClient, queryKeys, unblockVersion } from '@/api'
+import {
+  fetchRecentTVTitles,
+  fetchVersionBlocks,
+  queryClient,
+  queryKeys,
+  unblockVersion,
+} from '@/api'
 import { PageLayout } from '@/app/PageLayout'
+import { titleName } from '@/features/account/WatchingLists'
 import { errorMessage, formatBytes } from '@/format'
 import { useI18n } from '@/i18n'
 import {
@@ -30,6 +38,7 @@ export default function VersionsRoute() {
       <Block title={t.versions.find}>
         <div className="flex flex-col gap-4">
           <UserPicker user={user} onUser={setUser} />
+          <RecentTVTitles key={`tv-${user}`} user={user} />
           <TitleFinder
             key={user}
             user={user}
@@ -39,6 +48,73 @@ export default function VersionsRoute() {
       </Block>
       <BlockedEverywhere />
     </PageLayout>
+  )
+}
+
+/** Only fetch the selected viewer's TV activity when the administrator asks for it. */
+function RecentTVTitles({ user }: { user: string }) {
+  const { t, language } = useI18n()
+  const text = t.versions
+  const [open, setOpen] = useState(false)
+  const titles = useQuery({
+    queryKey: queryKeys.recentTVTitles(user),
+    queryFn: ({ signal }) => fetchRecentTVTitles(user, signal),
+    enabled: open,
+    staleTime: 0,
+    gcTime: 0,
+  })
+  const clock = new Intl.DateTimeFormat(language, { timeStyle: 'medium' })
+  return (
+    <details
+      className="max-w-[48rem] text-small"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="focus-lit w-fit max-w-full cursor-pointer rounded-control font-medium text-link max-sm:py-2">
+        {text.recentTV}
+      </summary>
+      {open && (
+        <div className="mt-2 flex flex-col gap-2">
+          {titles.isPending ? (
+            <SkeletonRows rows={2} />
+          ) : titles.isError ? (
+            <InlineError onRetry={() => void titles.refetch()} retrying={titles.isFetching}>
+              {errorMessage(t, titles.error)}
+            </InlineError>
+          ) : (
+            <>
+              {titles.data.length === 0 ? (
+                <p className="text-ink-2">{text.noRecentTV}</p>
+              ) : (
+                <RowList compact aria-label={text.recentTV}>
+                  {titles.data.map(({ item, app, at, versions, withTracks }) => (
+                    <Row
+                      key={item.id}
+                      to={`/versions/${item.id}${userQuery(user)}`}
+                      title={titleName(item)}
+                      meta={
+                        <>
+                          <span>{app}</span>
+                          <time dateTime={at}>{clock.format(new Date(at))}</time>
+                          <span>{text.menuCounts(versions, withTracks)}</span>
+                        </>
+                      }
+                    />
+                  ))}
+                </RowList>
+              )}
+              <Button
+                className="self-start"
+                size="sm"
+                onClick={() => void titles.refetch()}
+                loading={titles.isFetching}
+              >
+                {text.checkAgain}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </details>
   )
 }
 

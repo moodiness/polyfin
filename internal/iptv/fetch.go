@@ -1,6 +1,7 @@
 package iptv
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -268,16 +269,14 @@ type bounded struct {
 
 func (b *bounded) Read(p []byte) (int, error) {
 	if b.left <= 0 {
-		var probe [1]byte
-		if n, _ := b.r.Read(probe[:]); n > 0 {
-			return 0, ErrTooLarge
-		}
-		return 0, io.EOF
-	}
-	if int64(len(p)) > b.left {
+		p = make([]byte, 1)
+	} else if int64(len(p)) > b.left {
 		p = p[:b.left]
 	}
 	n, err := b.r.Read(p)
+	if int64(n) > b.left {
+		return 0, ErrTooLarge
+	}
 	b.left -= int64(n)
 	if n > 0 && b.stall != nil {
 		b.stall.Reset(listStall)
@@ -330,8 +329,13 @@ func fetchXtream(ctx context.Context, client requester, account Account, confine
 	if login.UserInfo.Auth != "1" {
 		return d, ErrLoginRefused
 	}
-	if n, err := strconv.Atoi(strings.TrimSpace(string(login.UserInfo.MaxConnections))); err == nil && n >= 0 {
-		d.connections = &n
+	// The stored limit is a PostgreSQL integer on every architecture.
+	n, err := strconv.ParseInt(strings.TrimSpace(string(login.UserInfo.MaxConnections)), 10, 32)
+	if errors.Is(err, strconv.ErrRange) {
+		return d, ErrInvalidList
+	}
+	if err == nil && n >= 0 {
+		d.connections = new(int(n))
 	}
 	if zone := strings.TrimSpace(login.ServerInfo.Timezone); len(zone) <= 64 && providerZone(zone) != time.UTC {
 		d.timezone = zone
@@ -387,7 +391,7 @@ func xtreamCategories(ctx context.Context, client requester, account Account, co
 		case err != nil:
 			return jsonError(err)
 		case opening == nil:
-			return nil
+			return endJSON(decoder, body)
 		case opening != json.Delim('['):
 			return ErrInvalidList
 		}
@@ -404,7 +408,7 @@ func xtreamCategories(ctx context.Context, client requester, account Account, co
 			}
 			names[category.ID] = strings.TrimSpace(category.Name)
 		}
-		return endArray(decoder)
+		return endArray(decoder, body)
 	})
 	if err != nil {
 		return nil, err
@@ -427,14 +431,36 @@ func eachItem[T any](body io.Reader, item func(T) error) error {
 			return err
 		}
 	}
-	return endArray(decoder)
+	return endArray(decoder, body)
 }
 
 // More also stops at a closing brace. Read the token so the decoder
 // checks that the array actually ended before we replace the old list.
-func endArray(decoder *json.Decoder) error {
-	_, err := decoder.Token()
-	return jsonError(err)
+func endArray(decoder *json.Decoder, body io.Reader) error {
+	if _, err := decoder.Token(); err != nil {
+		return jsonError(err)
+	}
+	return endJSON(decoder, body)
+}
+
+// A provider can append another list or an error page to a partial
+// result. Check both the decoder's read-ahead and the rest of the bounded
+// response for anything but JSON whitespace, without loading a second value.
+func endJSON(decoder *json.Decoder, body io.Reader) error {
+	r := io.MultiReader(decoder.Buffered(), body)
+	var buf [512]byte
+	for {
+		n, err := r.Read(buf[:])
+		if len(bytes.Trim(buf[:n], " \t\r\n")) != 0 {
+			return ErrInvalidList
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 }
 
 // fetchXtreamLive lists an Xtream account's live channels, with the days
@@ -555,7 +581,13 @@ func fetchXtreamTitles(ctx context.Context, client requester, account Account, c
 }
 
 func decodeJSON(into any) func(io.Reader) error {
-	return func(body io.Reader) error { return jsonError(json.NewDecoder(body).Decode(into)) }
+	return func(body io.Reader) error {
+		decoder := json.NewDecoder(body)
+		if err := decoder.Decode(into); err != nil {
+			return jsonError(err)
+		}
+		return endJSON(decoder, body)
+	}
 }
 
 // jsonError reports a response that is not the JSON expected as an invalid
