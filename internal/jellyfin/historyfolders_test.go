@@ -49,6 +49,10 @@ func TestHistoryReadsFoldersTogether(t *testing.T) {
 			history = append(history, userdata.Item{ID: id, Season: mustID(t, ep.SeasonId), Series: mustID(t, ep.SeriesId)})
 		}
 	}
+	// A saved position may predate the current series or season order.
+	history[3].Season = history[episodes-1].Season
+	history[4].Series, history[4].Season = accounts.ID{}, accounts.ID{}
+	history[episodes-2].Series = history[episodes].Series
 	if _, err := s.handler.UserData.ChangeEach(ctx, x.member.ID, history, func(item userdata.Item, d *userdata.Data) {
 		d.Played, d.PlayCount, d.LastPlayed = true, 1, new(dates[item.ID])
 		d.Position, d.Runtime = 10*time.Minute, 45*time.Minute
@@ -80,7 +84,35 @@ func TestHistoryReadsFoldersTogether(t *testing.T) {
 		}
 	}
 	const played = "/Items?IsPlayed=true&Recursive=true&IncludeItemTypes=Episode&SortBy=DatePlayed&SortOrder=Descending&ParentId="
-	check(played+first.Series.String(), episodes, episodes)
-	check(played+first.Season.String(), episodes/2, episodes/2)
+	const resumable = "/Items?Filters=IsResumable&Recursive=true&IncludeItemTypes=Episode&SortBy=DatePlayed&SortOrder=Descending&ParentId="
+	for _, path := range []string{played, resumable, "/UserItems/Resume?ParentId="} {
+		check(path+first.Series.String(), episodes, episodes)
+		check(path+first.Season.String(), episodes/2, episodes/2)
+	}
 	check("/UserItems/Resume?ParentId="+x.library, len(history), len(history))
+}
+
+func TestSeriesHistoryKeepsUsersAndPlaybackStatesSeparate(t *testing.T) {
+	t.Parallel()
+	x := newAddonShows(t, 2, 3)
+	now := time.Now().UTC()
+	x.played(t, "Show 0", "S1E1", now)
+	x.started(t, "Show 0", "S1E2", now)
+	x.started(t, "Show 1", "S1E1", now)
+	other := x
+	other.member = x.user("other", nil)
+	other.token = x.signIn("other", "tv")
+	other.started(t, "Show 0", "S1E3", now)
+	parent := "&ParentId=" + x.series["Show 0"]
+	for _, tc := range []struct {
+		path, want string
+	}{
+		{"/Items?IsPlayed=true&Recursive=true&IncludeItemTypes=Episode", "Show 0 S1E1"},
+		{"/Items?Filters=IsResumable&Recursive=true&IncludeItemTypes=Episode", "Show 0 S1E2"},
+		{"/UserItems/Resume?Limit=10", "Show 0 S1E2"},
+	} {
+		if got, total := x.list(t, tc.path+parent); total != 1 || len(got) != 1 || got[0] != tc.want {
+			t.Errorf("%s: %v, total %d, want only %s", tc.path, got, total, tc.want)
+		}
+	}
 }

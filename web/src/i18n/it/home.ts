@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Versione installata',
       all: 'Tutte le versioni',
       highlights: {
+        '0.193.0':
+          'Gli episodi visti o in pausa si caricano più velocemente quando apri una serie o una stagione. Se chiedi solo i film in «Continua a guardare», gli episodi già identificati vengono saltati. I server a 32 bit ora gestiscono pagine molto grandi.',
         '0.192.0':
           'Con una cronologia lunga, i filtri di «Continua a guardare» sono più veloci. Le serie nascoste non causano più episodi duplicati tra le pagine. I canali TV in diretta si dividono meglio lo spazio per tornare indietro.',
         '0.191.0':

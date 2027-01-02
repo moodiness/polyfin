@@ -99,13 +99,12 @@ jobs:
             [registry."docker.io"]
               mirrors = ["mirror.gcr.io"]
       - name: Restore PostgreSQL's build for Windows on Arm
-        # postgresql-windows.sh's, kept while the script and the patch it
-        # applies, which pin its inputs, stay the same.
+        # Keep the build while its script, patch and cluster check stay the same.
         if: inputs.id == 'windows-arm64'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: dist/packaging/postgresql-windows-arm64
-          key: postgresql-windows-arm64-${{ hashFiles('scripts/packaging/postgresql-windows.sh', 'scripts/packaging/postgresql-msvc-arm64.patch') }}
+          key: postgresql-windows-arm64-${{ hashFiles('scripts/packaging/postgresql-windows.sh', 'scripts/packaging/postgresql-msvc-arm64.patch', 'scripts/ci_postgres.py') }}
       - name: Build and keep the package
         uses: ./.github/actions/desktop-package
         with:

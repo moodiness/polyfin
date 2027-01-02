@@ -91,7 +91,7 @@ func window[T any](items []T, start, limit int) []T {
 	if limit < 0 {
 		return items[from:]
 	}
-	return items[from:min(from+limit, len(items))]
+	return items[from : from+min(limit, len(items)-from)]
 }
 
 // writeItems answers items as a page, whose TotalRecordCount is total.
@@ -206,8 +206,9 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	term := strings.ToLower(strings.TrimSpace(query(r, "searchTerm")))
+	episodes := slices.Contains(kinds, library.KindEpisode)
 	combined := !hasParent && term == "" && strings.TrimSpace(query(r, "seriesId")) == "" &&
-		slices.Contains(kinds, library.KindEpisode) && h.combineHome(r, user)
+		episodes && h.combineHome(r, user)
 	var suggestions nextUpQuery
 	if combined {
 		suggestions.dates = make(watchingDates)
@@ -232,10 +233,16 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 		entries = oneResumePerSeries(entries)
 		ids = entryIDs(entries)
 	} else {
-		ids, err = h.UserData.ResumeIDs(r.Context(), user.ID)
+		var scoped bool
+		if hasParent && episodes {
+			ids, scoped, err = h.Library.SeriesHistory(r.Context(), user.ID, parent, true)
+		}
+		if err == nil && !scoped {
+			ids, err = h.UserData.ResumeIDs(r.Context(), user.ID, episodes)
+		}
 	}
 	var dropped map[accounts.ID]bool
-	if err == nil && len(ids) != 0 && slices.Contains(kinds, library.KindEpisode) {
+	if err == nil && len(ids) != 0 && episodes {
 		dropped, err = h.UserData.DroppedSeries(r.Context(), user.ID)
 	}
 	if err != nil {
@@ -252,7 +259,8 @@ func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
 	// Without a total to count, stop once the page is full.
 	need := -1
 	if !countAll && limit >= 0 {
-		need = max(start, 0) + limit
+		from := min(max(start, 0), len(ids))
+		need = from + min(limit, len(ids)-from)
 	}
 	var items []library.Item
 	for next := 0; next < len(ids) && (need < 0 || len(items) < need); {
@@ -1040,7 +1048,17 @@ func (h *Handler) localTitlesByID(ctx context.Context, user accounts.User) (map[
 
 // stateListing answers a listing narrowed to what the user did.
 func (h *Handler) stateListing(w http.ResponseWriter, r *http.Request, user accounts.User, f stateFilter, parent accounts.ID, hasParent bool, start, limit int) {
-	ids, listed, err := h.stateIDs(r.Context(), user, f)
+	var ids []accounts.ID
+	var listed bool
+	var err error
+	if hasParent && (f.played || f.resumable) && !f.favorite && !f.favoriteOrLikes && !f.likes {
+		if kinds := listedKinds(itemTypeFilter(r)); len(kinds) == 1 && kinds[0] == library.KindEpisode {
+			ids, listed, err = h.Library.SeriesHistory(r.Context(), user.ID, parent, f.resumable)
+		}
+	}
+	if err == nil && !listed {
+		ids, listed, err = h.stateIDs(r.Context(), user, f)
+	}
 	if err != nil {
 		h.internalError(w, r, err)
 		return

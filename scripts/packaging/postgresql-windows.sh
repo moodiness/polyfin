@@ -46,7 +46,7 @@ out="${1:-$WORK/postgresql-windows-arm64}"
 patch="$PACKAGING/postgresql-msvc-arm64.patch"
 grep -q "$POSTGRESQL_SHA256" "$PACKAGING/postgresql-linux.Dockerfile" \
 	|| { echo "postgresql-linux.Dockerfile builds another source than $POSTGRESQL_URL" >&2; exit 1; }
-inputs="$(sha256 "$PACKAGING/postgresql-windows.sh") $(sha256 "$patch")"
+inputs="$(sha256 "$PACKAGING/postgresql-windows.sh") $(sha256 "$patch") $(sha256 "$ROOT/scripts/ci_postgres.py")"
 # built reports whether out holds a whole build of these inputs: what
 # windows.sh copies, and the inputs it was built from.
 built() {
@@ -201,12 +201,10 @@ cp "$work/zlib/LICENSE" "$prefix/licenses/zlib/"
 step "Checking the build: a cluster with ICU, and a backup restored"
 bin="$prefix/bin"
 check="$work/check"
-port=55439
 "$bin/postgres.exe" --version
 "$bin/initdb.exe" -D "$(cygpath -w "$check/data")" -U polyfin -A trust -E UTF8 --locale=C \
 	--locale-provider=icu --icu-locale=und --no-instructions > "$work/initdb.log" || { cat "$work/initdb.log" >&2; exit 1; }
-"$bin/pg_ctl.exe" -D "$(cygpath -w "$check/data")" -l "$(cygpath -w "$check/postgresql.log")" \
-	-o "-p $port -c listen_addresses=127.0.0.1" -w start > /dev/null
+port=$("$PYTHON" "$ROOT/scripts/ci_postgres.py" "$(cygpath -w "$bin")" "$(cygpath -w "$check/data")" "$(cygpath -w "$check/postgresql.log")")
 stop_check() { "$bin/pg_ctl.exe" -D "$(cygpath -w "$check/data")" -m fast -w stop > /dev/null || true; }
 checking=1
 sql() { "$bin/psql.exe" -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$port" -U polyfin -d "$@" | tr -d '\r'; }

@@ -2,6 +2,7 @@ package jellyfin
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -13,6 +14,17 @@ import (
 	"github.com/moodiness/polyfin/internal/stremio"
 	"github.com/moodiness/polyfin/internal/userdata"
 )
+
+func TestWatchingWindowClampsBeforeAddingTheOffset(t *testing.T) {
+	t.Parallel()
+	values := []int{1, 2, 3}
+	for _, start := range []int{1, 2, math.MaxInt} {
+		want := values[min(start, len(values)):]
+		if got := window(values, start, math.MaxInt); !slices.Equal(got, want) {
+			t.Errorf("page from %d: %v, want %v", start, got, want)
+		}
+	}
+}
 
 // A client asking for a single card may have to pass many episodes to
 // find a movie, an episode in a particular series or a matching title.
@@ -56,11 +68,12 @@ func TestShortResumePagesReadSkippedItemsTogether(t *testing.T) {
 		}
 	}
 	const short = "EnableTotalRecordCount=false&"
-	check(short+"Limit=1&IncludeItemTypes=Movie", nil, 0, 12)
+	check(short+"Limit=1&IncludeItemTypes=Movie", nil, 0, 0)
 	check(short+"Limit=1&SearchTerm=missing", nil, 0, 22)
 	parent := "ParentId=" + x.series["Show 11"]
-	check(short+"StartIndex=1&Limit=3&"+parent, last[1:4], 3, 42)
-	check("StartIndex=1&Limit=3&"+parent, last[1:4], episodes, 6)
+	check(short+"StartIndex=1&Limit=3&"+parent, last[1:4], 3, 2)
+	check("StartIndex=1&Limit=3&"+parent, last[1:4], episodes, 2)
+	check(short+"StartIndex=1&Limit=2147483647&"+parent, last[1:], episodes-1, 2)
 	check(short+"Limit=1", []string{history[0].ID.String()}, 1, 2)
 	check(short+"StartIndex=8&Limit=0", nil, 0, 0)
 	check(short+"StartIndex=-1&Limit=1", []string{history[0].ID.String()}, 1, 2)
@@ -99,6 +112,9 @@ func TestWatchingPagesSkipBlockedSeriesBeforeTheOffset(t *testing.T) {
 	}
 	if _, err := s.store.UpdateUser(ctx, x.member.ID, accounts.UserChanges{BlockedGenres: &[]string{"drama"}}, nil); err != nil {
 		t.Fatal(err)
+	}
+	if got, total := x.list(t, "/Items?IsPlayed=true&Recursive=true&IncludeItemTypes=Episode&ParentId="+x.series["Blocked"]); len(got) != 0 || total != 0 {
+		t.Errorf("blocked series history: %v, total %d", got, total)
 	}
 	want := []string{"First S1E2", "Second S1E2", "Third S1E2"}
 	for _, path := range []string{next, "/UserItems/Resume"} {

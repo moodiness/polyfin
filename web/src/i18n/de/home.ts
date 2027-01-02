@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.193.0':
+          'Beim Öffnen einer Serie oder Staffel laden gesehene und pausierte Folgen schneller. Bei der Suche nach Filmen in „Weiterschauen“ werden bekannte Folgen übersprungen. Sehr große Seiten funktionieren jetzt auch auf 32-Bit-Servern.',
         '0.192.0':
           'Die Filter für „Weiterschauen“ sind bei langem Verlauf schneller. Ausgeblendete Serien führen nicht mehr zu doppelten Folgen auf der nächsten Seite. Live-TV-Sender teilen sich den Speicherplatz zum Zurückspulen gerechter.',
         '0.191.0':

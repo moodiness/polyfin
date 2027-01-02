@@ -65,6 +65,8 @@ const home: typeof en = {
       installed: 'Version installée',
       all: 'Toutes les versions',
       highlights: {
+        '0.193.0':
+          'Les épisodes vus ou en pause s’affichent plus vite à l’ouverture d’une série ou d’une saison. Quand une appli demande seulement les films dans «\u202fContinuer de regarder\u202f», Polyfin écarte les épisodes déjà identifiés. Les serveurs 32 bits gèrent les très grandes pages.',
         '0.192.0':
           'Les filtres de «\u202fContinuer de regarder\u202f» sont plus rapides sur les longs historiques. Les séries masquées ne provoquent plus de doublons entre les pages. Les chaînes TV se partagent mieux l’espace de retour en arrière.',
         '0.191.0':

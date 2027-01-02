@@ -432,6 +432,8 @@ jobs:
         run: scripts/ci-pr-scope-test.sh
       - name: Test multi-platform image validation offline
         run: scripts/ci-image-test.sh
+      - name: Test PostgreSQL port selection and startup errors
+        run: python3 -B scripts/ci_postgres_test.py
       - name: Look for Go functions nothing reaches, on Linux, Windows and macOS
         # deadcode -test: functions neither a program nor a test calls. Each
         # GOOS is analyzed without cgo, as a Linux runner can build no other
@@ -871,7 +873,6 @@ jobs:
           - part: 2
             packages: ./internal/localfiles ./internal/hls ./internal/media
     env:
-      POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin
       # BtbN's FFmpeg build of the Dockerfile's release for Windows.
       FFMPEG_WINDOWS_URL: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip
       FFMPEG_WINDOWS_SHA256: 65b78c3dd8e2885e1ac98f8ff39ae04fde4d88e9373fe30f24b87a4644ff3df4
@@ -988,11 +989,12 @@ jobs:
           bin="$temp/install/postgresql/bin"
           printf polyfin > "$temp/password"
           "$bin/initdb" -D "$temp/pgdata" -U polyfin --pwfile="$temp/password" -A scram-sha-256 -E UTF8 --locale=C
-          "$bin/pg_ctl" -D "$temp/pgdata" -l "$temp/postgresql.log" -o "-p 5432" -w start
-          PGPASSWORD=polyfin "$bin/createdb" -h 127.0.0.1 -U polyfin polyfin
+          port=$(python scripts/ci_postgres.py "$bin" "$temp/pgdata" "$temp/postgresql.log")
+          PGPASSWORD=polyfin "$bin/createdb" -h 127.0.0.1 -p "$port" -U polyfin polyfin
           # Windows paths with slashes, which Go takes as they are.
           windows="$(cygpath -m "$RUNNER_TEMP")"
           {
+            echo "POLYFIN_TEST_DATABASE_URL=postgresql://polyfin:polyfin@127.0.0.1:$port/polyfin"
             echo "POLYFIN_TEST_FFMPEG=$windows/ffmpeg/bin/ffmpeg.exe"
             echo "POLYFIN_TEST_PG_DUMP=$windows/install/postgresql/bin/pg_dump.exe"
             echo "POLYFIN_TEST_PG_RESTORE=$windows/install/postgresql/bin/pg_restore.exe"
@@ -1287,16 +1289,14 @@ jobs:
           # versions; pg_ctl drops administrator rights on Windows.
           printf polyfin > "$temp/password"
           "$bin/initdb" -D "$temp/testdb" -U polyfin --pwfile="$temp/password" -A scram-sha-256 -E UTF8 --locale=C
-          # Listen on the address used by createdb and the tests.
-          options="-h 127.0.0.1 -p 55432"
-          if [ "$RUNNER_OS" != Windows ]; then options="$options -k $temp"; fi
-          "$bin/pg_ctl" -D "$temp/testdb" -l "$temp/testdb.log" -o "$options" -w start
-          PGPASSWORD=polyfin "$bin/createdb" -h 127.0.0.1 -p 55432 -U polyfin polyfin
+          if [ "$RUNNER_OS" = Windows ]; then python=python; else python=python3; fi
+          port=$("$python" scripts/ci_postgres.py "$bin" "$temp/testdb" "$temp/testdb.log")
+          PGPASSWORD=polyfin "$bin/createdb" -h 127.0.0.1 -p "$port" -U polyfin polyfin
           # Paths with slashes on Windows, which Go takes as they are.
           if [ "$RUNNER_OS" = Windows ]; then go_temp="$(cygpath -m "$RUNNER_TEMP")"; else go_temp="$temp"; fi
           {
             echo "POLYFIN_TEST_POSTGRES_BIN=$go_temp/install/postgresql/bin"
-            echo "POLYFIN_TEST_DATABASE_URL=postgresql://polyfin:polyfin@127.0.0.1:55432/polyfin"
+            echo "POLYFIN_TEST_DATABASE_URL=postgresql://polyfin:polyfin@127.0.0.1:$port/polyfin"
           } >> "$GITHUB_ENV"
       - &build-desktop
         name: Vet and build
@@ -1400,8 +1400,10 @@ jobs:
           # that check individual transactions. No packaged server or
           # crash-recovery test uses this cluster.
           "$bin/initdb" --no-sync -D "$RUNNER_TEMP/pgdata" -U polyfin --pwfile="$RUNNER_TEMP/password" -A scram-sha-256 -E UTF8 --locale=C
-          "$bin/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/postgresql.log" -o "-p 5432 -k $RUNNER_TEMP -F -c checkpoint_timeout=15min -c max_wal_size=3GB" -w start
-          PGPASSWORD=polyfin "$bin/createdb" -h 127.0.0.1 -U polyfin polyfin
+          port=$(python3 scripts/ci_postgres.py "$bin" "$RUNNER_TEMP/pgdata" "$RUNNER_TEMP/postgresql.log" \
+            -F -c checkpoint_timeout=15min -c max_wal_size=3GB)
+          PGPASSWORD=polyfin "$bin/createdb" -h 127.0.0.1 -p "$port" -U polyfin polyfin
+          echo "port=$port" >> "$GITHUB_OUTPUT"
           echo "bin=$bin" >> "$GITHUB_OUTPUT"
       - name: Build and vet
         run: |
@@ -1418,7 +1420,7 @@ jobs:
         # runs the large IPTV timing test alone.
         env:
           GOTEST: *gotestsum
-          POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:5432/polyfin
+          POLYFIN_TEST_DATABASE_URL: postgresql://polyfin:polyfin@127.0.0.1:${{ steps.server-db.outputs.port }}/polyfin
           POLYFIN_TEST_PG_DUMP: ${{ steps.server-db.outputs.bin }}/pg_dump
           POLYFIN_TEST_PG_RESTORE: ${{ steps.server-db.outputs.bin }}/pg_restore
         run: |
