@@ -100,6 +100,11 @@ func TestOmittedSubtitleDoesNotTurnOffTheSeries(t *testing.T) {
 			// A later report may add the session or name the same file
 			// by its version ID. Reconsider the tracks on an audio change.
 			if tc.asked == nil && tc.method == "Encode" {
+				if tc.remembered || tc.noSession {
+					state["ItemId"] = first.ID.String()
+					report("/Progress", state)
+					state["ItemId"] = pilot
+				}
 				state["AudioStreamIndex"] = 1
 				if tc.noSession {
 					state["PlaySessionId"] = offer.PlaySessionId
@@ -186,7 +191,11 @@ func TestOmittedSubtitleSurvivesSparseReports(t *testing.T) {
 		before = playback.NowPlaying{User: grant.User, PlayState: state}
 	}
 	report(playbackStarted, playback.PlayState{Item: item, PlaySessionID: "first"}, true)
+	if m.fallbackFor(grant.User, grant.Device, item, playbackProgressed, playback.PlayState{Item: accounts.ID{5}}, before) != nil {
+		t.Fatal("the fallback followed a different version of the same title")
+	}
 	m.offered(grant, item, item, "preview", false)
+	report(playbackProgressed, playback.PlayState{Item: grant.Version}, true)
 	report(playbackProgressed, playback.PlayState{Item: item, MediaSourceID: grant.Version.String(), SubtitleStreamIndex: new(-1)}, true)
 	report(playbackStopped, playback.PlayState{SubtitleStreamIndex: new(-1)}, true)
 }

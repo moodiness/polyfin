@@ -475,7 +475,7 @@ func TestMoonfinRefreshWaitsForTheRestOfThePreviousMenu(t *testing.T) {
 
 func TestTVRefreshIncludesLateChoicesFromThePreviousMenu(t *testing.T) {
 	t.Parallel()
-	for _, client := range []string{"Moonfin", "Jellyfin for Android TV"} {
+	for _, client := range []string{"Moonfin", "Jellyfin for Android TV", "Jellyfin Android TV"} {
 		t.Run(client, func(t *testing.T) {
 			t.Parallel()
 			a, b := newScriptedAddon(t, "Quick"), newScriptedAddon(t, "Late")

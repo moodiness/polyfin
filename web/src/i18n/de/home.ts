@@ -63,6 +63,8 @@ const home: typeof en = {
       installed: 'Installiert',
       all: 'Alle Versionen',
       highlights: {
+        '0.194.0':
+          'Der gleichzeitige Abruf desselben Katalogs auf mehreren Geräten ist schneller. Android TV erhält die Versionsliste schon beim ersten Öffnen. Wechselt der Player von der Folgen-ID zur Datei-ID, bleiben die Untertitel für die nächsten Folgen aktiviert.',
         '0.193.0':
           'Beim Öffnen einer Serie oder Staffel laden gesehene und pausierte Folgen schneller. Bei der Suche nach Filmen in „Weiterschauen“ werden bekannte Folgen übersprungen. Sehr große Seiten funktionieren jetzt auch auf 32-Bit-Servern.',
         '0.192.0':

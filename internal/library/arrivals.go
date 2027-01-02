@@ -3,7 +3,6 @@ package library
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"time"
 
@@ -56,92 +55,72 @@ func (s *Service) recordArrivals(ctx context.Context, src source, skip int, meta
 	if LiveCatalog(src.catalog.Type) || src.catalog.Type == "collection" || src.search != "" || src.date != "" {
 		return nil
 	}
-	records := make([]record, 0, len(metas))
-	for _, meta := range metas {
-		// Only the record is kept, which holds no rating: no country needed.
-		if _, r, err := s.titleItem(src.addon, src.catalog, meta, accounts.ID{}, ""); err == nil {
-			// The listing that reads the page saves its records with their
-			// folder; these keep any folder they have.
-			r.Parent = nil
-			records = append(records, r)
+	// Only newly inserted titles need their full records. Keep the first
+	// description of each title, even when the page lists it twice.
+	ids := make([]accounts.ID, 0, len(metas))
+	first := make(map[accounts.ID]int, len(metas))
+	for i := range metas {
+		key := src.listedKey(&metas[i])
+		if key.kind == "" || key.id == "" {
+			continue
+		}
+		id := itemID(titleKey(key.kind, key.id))
+		if _, ok := first[id]; !ok {
+			first[id] = i
+			ids = append(ids, id)
 		}
 	}
-	records = inLockOrderValues(records)
-	ids := make([]accounts.ID, 0, len(records))
-	for _, r := range records {
-		ids = append(ids, r.ID)
-	}
-	key := []any{src.addon.addon.ID, src.catalog.Type, src.catalog.ID, src.genre}
-	noted := seen.Add(-seenAgain)
-	fresh := make(map[accounts.ID]bool)
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		reach, readAt, err := lockReach(ctx, tx, key)
-		if errors.Is(err, pgx.ErrNoRows) {
-			// A catalog never read, unless another read notes it first.
-			err = tx.QueryRow(ctx, `INSERT INTO catalog_reach (addon_id, catalog_type, catalog_id, genre, reach, read_at)
-				VALUES ($1, $2, $3, $4, 0, $5) ON CONFLICT DO NOTHING RETURNING reach, read_at`, append(key, seen)...).Scan(&reach, &readAt)
-			if errors.Is(err, pgx.ErrNoRows) {
-				reach, readAt, err = lockReach(ctx, tx, key)
-			}
+
+	// A page already noted needs no row locks. Check its reach and every
+	// distinct title in one snapshot. A page beyond a gap cannot extend the
+	// reach, but reading it again once the gap closes can.
+	//
+	// Otherwise take the catalog row and note the titles in key order in
+	// one statement. The reach before the upsert decides whether a title
+	// is new, even when another page extended it while this one waited.
+	rows, _ := s.db.Query(ctx, `WITH page AS (
+		INSERT INTO catalog_reach AS c (addon_id, catalog_type, catalog_id, genre, reach, read_at)
+		SELECT $1, $2, $3, $4, CASE WHEN $6::int = 0 THEN $7::int ELSE 0 END, $8
+		WHERE NOT EXISTS (
+			SELECT FROM catalog_reach r
+			WHERE r.addon_id = $1 AND r.catalog_type = $2 AND r.catalog_id = $3 AND r.genre = $4
+			AND r.read_at >= $9 AND (r.reach < $6 OR r.reach >= $7)
+			AND (SELECT count(*) FROM catalog_arrivals a
+				WHERE a.addon_id = r.addon_id AND a.catalog_type = r.catalog_type AND a.catalog_id = r.catalog_id
+				AND a.genre = r.genre AND a.item_id = ANY($5::uuid[]) AND a.last_seen >= $9) = cardinality($5))
+		ON CONFLICT (addon_id, catalog_type, catalog_id, genre) DO UPDATE SET
+			reach = CASE WHEN $6 <= c.reach THEN greatest(c.reach, $7) ELSE c.reach END,
+			read_at = CASE WHEN c.read_at < $9 OR ($6 <= c.reach AND $7 > c.reach)
+				THEN greatest(c.read_at, $8) ELSE c.read_at END
+		RETURNING $6 < coalesce(old.reach, 0) AS arrived)
+		INSERT INTO catalog_arrivals (addon_id, catalog_type, catalog_id, genre, item_id, first_seen, last_seen, arrived)
+		SELECT $1, $2, $3, $4, id, $8, $8, arrived FROM page CROSS JOIN unnest($5::uuid[]) AS i(id) ORDER BY id
+		ON CONFLICT (addon_id, catalog_type, catalog_id, genre, item_id) DO UPDATE SET last_seen = excluded.last_seen
+		WHERE catalog_arrivals.last_seen < $9
+		RETURNING item_id, old.item_id IS NULL`,
+		src.addon.addon.ID, src.catalog.Type, src.catalog.ID, src.genre, ids, skip, skip+len(metas), seen, seen.Add(-seenAgain))
+	// Release the connection before looking up any metadata.
+	fresh := ids[:0]
+	var id accounts.ID
+	var inserted bool
+	_, err := pgx.ForEachRow(rows, []any{&id, &inserted}, func() error {
+		if inserted {
+			fresh = append(fresh, id)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	records := make([]record, 0, len(fresh))
+	for _, id := range fresh {
+		r, err := s.titleRecord(src.addon, src.catalog, metas[first[id]])
 		if err != nil {
 			return err
 		}
-		// Only a page that starts within the reach extends it: one beyond
-		// it leaves unread titles before it, which were there all along.
-		end := reach
-		if skip <= reach {
-			end = max(reach, skip+len(metas))
-		}
-		if end != reach || readAt.Before(noted) {
-			if _, err := tx.Exec(ctx, `UPDATE catalog_reach SET reach = $5, read_at = greatest(read_at, $6)
-				WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3 AND genre = $4`, append(key, end, seen)...); err != nil {
-				return err
-			}
-		}
-		if len(ids) == 0 {
-			return nil
-		}
-		rows, _ := tx.Query(ctx, `INSERT INTO catalog_arrivals (addon_id, catalog_type, catalog_id, genre, item_id, first_seen, last_seen, arrived)
-			SELECT $1, $2, $3, $4, id, $6, $6, $7 FROM unnest($5::uuid[]) AS i(id) ORDER BY id
-			ON CONFLICT (addon_id, catalog_type, catalog_id, genre, item_id) DO UPDATE SET last_seen = excluded.last_seen
-			WHERE catalog_arrivals.last_seen < $8
-			RETURNING item_id, xmax = 0`, append(key, ids, seen, skip < reach, noted)...)
-		var id accounts.ID
-		var inserted bool
-		_, err = pgx.ForEachRow(rows, []any{&id, &inserted}, func() error {
-			if inserted {
-				fresh[id] = true
-			}
-			return nil
-		})
-		return err
-	})
-	if err != nil || len(fresh) == 0 {
-		return err
-	}
-	if len(fresh) < len(records) {
-		records = slices.DeleteFunc(records, func(r record) bool { return !fresh[r.ID] })
+		records = append(records, r)
 	}
 	return s.saveNew(ctx, records)
-}
-
-// lockReach reads and locks the reach of the catalog of key, and when it
-// was last read: pgx.ErrNoRows for a catalog never read.
-func lockReach(ctx context.Context, tx pgx.Tx, key []any) (reach int, readAt time.Time, err error) {
-	err = tx.QueryRow(ctx, `SELECT reach, read_at FROM catalog_reach
-		WHERE addon_id = $1 AND catalog_type = $2 AND catalog_id = $3 AND genre = $4 FOR UPDATE`, key...).Scan(&reach, &readAt)
-	return reach, readAt, err
-}
-
-// inLockOrderValues is inLockOrder for records held by value.
-func inLockOrderValues(records []record) []record {
-	unique := inLockOrder(records)
-	result := make([]record, 0, len(unique))
-	for _, r := range unique {
-		result = append(result, *r)
-	}
-	return result
 }
 
 // forgetArrivals forgets the catalogs no read reached for

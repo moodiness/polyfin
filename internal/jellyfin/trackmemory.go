@@ -48,8 +48,8 @@ func newTrackChoices() *trackChoices {
 }
 
 type omittedSubtitle struct {
-	user, device, item accounts.ID
-	fallback           playback.SubtitleFallback
+	user, device accounts.ID
+	fallback     playback.SubtitleFallback
 }
 
 // Keep only fallbacks. A newer PlaybackInfo supersedes the offer for an
@@ -64,19 +64,23 @@ func (t *trackChoices) offered(grant playback.Grant, item, source accounts.ID, s
 		return
 	}
 	t.omitted.Put(session, &omittedSubtitle{
-		user: grant.User, device: grant.Device, item: item,
-		fallback: playback.SubtitleFallback{Session: session, Source: source, Version: grant.Version},
+		user: grant.User, device: grant.Device,
+		fallback: playback.SubtitleFallback{Session: session, Item: item, Source: source, Version: grant.Version},
 	})
 	t.latest.Put(key, session)
 }
 
-// A player can switch between the source ID and the version ID in
-// consecutive reports, or send only the session.
-func matchesSubtitleSource(f *playback.SubtitleFallback, source string) bool {
-	if source == "" {
+// A player can report the same file by its title or its version in
+// ItemId. Another version of that title must not inherit the fallback,
+// even when the report omits MediaSourceId.
+func matchesSubtitlePlay(f *playback.SubtitleFallback, item accounts.ID, state playback.PlayState) bool {
+	if item != f.Item || state.Item != (accounts.ID{}) && state.Item != item && state.Item != f.Version {
+		return false
+	}
+	if state.MediaSourceID == "" {
 		return true
 	}
-	id, ok := parseGUID(source)
+	id, ok := parseGUID(state.MediaSourceID)
 	return ok && (id == f.Version || id == f.Source)
 }
 
@@ -86,17 +90,17 @@ func matchesSubtitleSource(f *playback.SubtitleFallback, source string) bool {
 func (t *trackChoices) fallbackFor(user, device, item accounts.ID, event playbackEvent, state playback.PlayState, before playback.NowPlaying) *playback.SubtitleFallback {
 	session, source := state.PlaySessionID, state.MediaSourceID
 	off := state.SubtitleStreamIndex == nil || *state.SubtitleStreamIndex == -1
-	sameItem := before.User == user && (state.Item == before.Item || state.Item == (accounts.ID{}))
-	if sameItem && (event != playbackStarted || session != "") {
+	if before.User == user && (event != playbackStarted || session != "") {
 		f := before.SubtitleFallback
-		if f != nil && (session == "" || session == f.Session) && matchesSubtitleSource(f, source) {
+		if f != nil && (session == "" || session == f.Session) && matchesSubtitlePlay(f, item, state) {
 			if off {
 				return f
 			}
 			return nil
 		}
 		// No new play. A preview must not change the active session.
-		if (session == "" || session == before.PlaySessionID) && (source == "" || source == before.MediaSourceID) {
+		sameItem := state.Item == before.Item || state.Item == (accounts.ID{})
+		if sameItem && (session == "" || session == before.PlaySessionID) && (source == "" || source == before.MediaSourceID) {
 			return nil
 		}
 	}
@@ -111,7 +115,7 @@ func (t *trackChoices) fallbackFor(user, device, item accounts.ID, event playbac
 		}
 	}
 	o, ok := t.omitted.Get(session)
-	if !ok || o.user != user || o.device != device || o.item != item || !matchesSubtitleSource(&o.fallback, source) {
+	if !ok || o.user != user || o.device != device || !matchesSubtitlePlay(&o.fallback, item, state) {
 		return nil
 	}
 	t.omitted.Delete(session)

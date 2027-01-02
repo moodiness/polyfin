@@ -104,7 +104,8 @@ func versionMenuApp(c caller) string {
 	switch {
 	case strings.EqualFold(name, "Moonfin"):
 		return "Moonfin"
-	case strings.EqualFold(client, "Jellyfin for Android TV"), strings.EqualFold(client, "Android TV"):
+	case strings.EqualFold(client, "Jellyfin for Android TV"), strings.EqualFold(client, "Jellyfin Android TV"),
+		strings.EqualFold(client, "Android TV"):
 		return "Jellyfin for Android TV"
 	}
 	return ""
